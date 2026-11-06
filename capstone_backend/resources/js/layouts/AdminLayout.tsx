@@ -29,6 +29,7 @@ import {
     Clock,
     ReceiptText, // <-- IDINAGDAG ITO
     ScrollText,
+    HandCoins,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -230,6 +231,7 @@ const AdminLayout = ({
         "/admin/orders": "Order Reports",
         "/reports": "Reports",
         "/payment-logs": "Payment Logs",
+        "/remittances": "Remittances",
     };
 
     const getPageTitle = () => {
@@ -1101,6 +1103,12 @@ const AdminLayout = ({
                     description: "PayMongo payment history",
                     href: "/payment-logs",
                     icon: ScrollText,
+                },
+                {
+                    name: "Remittances",
+                    description: "Receive staff shift cash",
+                    href: "/remittances",
+                    icon: HandCoins,
                 },
             ],
         },

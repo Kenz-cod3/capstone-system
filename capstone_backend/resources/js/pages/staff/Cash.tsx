@@ -275,6 +275,23 @@ const styles = `
     padding-left: 14px !important;
   }
 
+    /* Textarea */
+  .sc-textarea.ant-input {
+    border-radius: 10px !important;
+    border: 1.5px solid #e0ddd6 !important;
+    background: #fafaf8 !important;
+    font-family: 'DM Sans', sans-serif !important;
+    font-size: 14px !important;
+    padding: 10px 14px !important;
+    box-shadow: none !important;
+  }
+
+  .sc-textarea.ant-input:hover,
+  .sc-textarea.ant-input:focus {
+    border-color: #3eb489 !important;
+    box-shadow: 0 0 0 2px rgba(62,180,137,0.12) !important;
+  }
+
   .sc-divider {
     border: none;
     border-top: 1px solid #eeece6;
@@ -525,6 +542,7 @@ export default function StaffCash() {
     const [deletingId, setDeletingId] = useState<number | null>(null);
     const [categoryModalOpen, setCategoryModalOpen] = useState(false);
     const [newCategory, setNewCategory] = useState("");
+    const [description, setDescription] = useState<string>("");
 
     const fetchAll = async () => {
         setLoading(true);
@@ -606,6 +624,7 @@ export default function StaffCash() {
                     amount,
                     category_id: category,
                     recorded_by: selectedUser || null,
+                    description: description.trim() || "Manual entry",
                 });
                 message.success("Transaction updated successfully");
             } else {
@@ -614,7 +633,7 @@ export default function StaffCash() {
                     amount,
                     category_id: category,
                     recorded_by: isCashAdvance ? selectedUser : null,
-                    description: "Manual entry",
+                    description: description.trim() || "Manual entry",
                 });
                 message.success("Transaction created successfully");
             }
@@ -657,6 +676,11 @@ export default function StaffCash() {
         setType(record.type);
         setCategory(record.category_id);
         setAmount(record.amount);
+        setDescription(
+            record.description === "Manual entry"
+                ? ""
+                : record.description || "",
+        );
         form.setFieldsValue({
             type: record.type,
             category: record.category_id,
@@ -675,6 +699,7 @@ export default function StaffCash() {
     const resetForm = () => {
         setEditingId(null);
         setAmount(null);
+        setDescription("");
         setSelectedRole("");
         setSelectedUser("");
         form.resetFields();
@@ -721,6 +746,29 @@ export default function StaffCash() {
                 ) : (
                     <span style={{ color: "#b0ae9f" }}>—</span>
                 ),
+        },
+        {
+            title: "Note",
+            dataIndex: "description",
+            key: "description",
+            render: (text: string) => (
+                <span
+                    title={text}
+                    style={{
+                        display: "inline-block",
+                        maxWidth: 220,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                        color:
+                            text && text !== "Manual entry"
+                                ? "#4a4a42"
+                                : "#b0ae9f",
+                    }}
+                >
+                    {text && text !== "Manual entry" ? text : "—"}
+                </span>
+            ),
         },
         {
             title: "Amount",
@@ -850,8 +898,8 @@ export default function StaffCash() {
                             lineHeight: 1.5,
                         }}
                     >
-                        You don't have an open shift. Open a shift to record
-                        and manage cash transactions.
+                        You don't have an open shift. Open a shift to record and
+                        manage cash transactions.
                     </div>
                     <Button
                         type="primary"
@@ -1122,6 +1170,28 @@ export default function StaffCash() {
                                             />
                                         </Form.Item>
                                     </div>
+                                </div>
+
+                                {/* Description / Note */}
+                                <div style={{ marginTop: 20 }}>
+                                    <span className="sc-field-label">
+                                        Note / Purpose (optional)
+                                    </span>
+                                    <Input.TextArea
+                                        className="sc-textarea"
+                                        value={description}
+                                        onChange={(e) =>
+                                            setDescription(e.target.value)
+                                        }
+                                        placeholder={
+                                            type === "pay_in"
+                                                ? "e.g. Cash deposit from owner"
+                                                : "e.g. Bought cleaning supplies for Room 3"
+                                        }
+                                        rows={3}
+                                        maxLength={255}
+                                        showCount
+                                    />
                                 </div>
 
                                 {/* Cash Advance — assign person */}

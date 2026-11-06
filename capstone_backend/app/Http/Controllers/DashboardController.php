@@ -12,6 +12,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
+use App\Models\Remittance;
+use App\Models\Shift;
 
 class DashboardController extends Controller
 {
@@ -23,8 +25,12 @@ class DashboardController extends Controller
         $user = Auth::user();
         $isStaff = $user->role === 'staff';
 
-        $todayStart = Carbon::today()->startOfDay();
-        $todayEnd = Carbon::today()->endOfDay();
+        // Staff: totals run from the latest of (last remittance, current open shift).
+        // Admin: from the start (year totals are handled below).
+        $todayStart = $isStaff
+            ? $this->staffWindowStart()
+            : Carbon::create(2000, 1, 1)->startOfDay();
+        $todayEnd = Carbon::now();
         $today = Carbon::today();
         $yesterday = Carbon::yesterday();
         $currentYear = Carbon::now()->year;
@@ -48,15 +54,15 @@ class DashboardController extends Controller
         $available   = $roomCounts['available']   ?? 0;
         $reserved    = $roomCounts['reserved']    ?? 0;
         $maintenance = $roomCounts['maintenance'] ?? 0;
-        $ongoing    = $roomCounts['ongoing']    ?? 0;
-        $preparing       = $roomCounts['preparing']       ?? 0;
+        $ongoing     = $roomCounts['ongoing']     ?? 0;
+        $preparing   = $roomCounts['preparing']   ?? 0;
 
         $totalActiveRooms = $occupied + $available + $ongoing + $preparing;
         $currentOccupancyRate = $totalActiveRooms > 0
             ? round(($occupied / $totalActiveRooms) * 100, 2)
             : 0;
 
-        // BOOKINGS - using booked_rooms status (FIXED)
+        // BOOKINGS - using booked_rooms status
         if ($isStaff) {
             $activeBookings = Booking::whereNull('deleted_at')
                 ->whereHas('bookedRooms', function ($q) {
@@ -71,19 +77,7 @@ class DashboardController extends Controller
             $activeBookings = Booking::whereNull('deleted_at')->count();
         }
 
-        // REVENUE - using booked_rooms status
-
         // REVENUE - based on actual successful payments
-        // $totalRevenueQuery = BookingPayment::where('payment_status', 'paid');
-
-        // if ($isStaff) {
-        //     $totalRevenueQuery->whereBetween('payment_date', [$todayStart, $todayEnd]);
-        // } else {
-        //     $totalRevenueQuery->whereYear('payment_date', $currentYear);
-        // }
-
-        // $totalRevenue = $totalRevenueQuery->sum('amount');
-
         $payments = BookingPayment::query();
 
         if ($isStaff) {
@@ -95,29 +89,6 @@ class DashboardController extends Controller
         $totalRevenue = (clone $payments)
             ->where('payment_status', 'paid')
             ->sum('amount');
-
-        // $totalPaid = (clone $payments)
-        //     ->where('payment_status', 'paid')
-        //     ->sum('amount');
-
-        // $totalRefunded = (clone $payments)
-        //     ->where('payment_status', 'refunded')
-        //     ->sum('amount');
-
-        // $totalRevenue = $totalPaid - $totalRefunded;
-        // $totalRevenueQuery = Booking::whereNull('deleted_at')
-        //     ->whereYear('created_at', $currentYear)
-        //     ->whereHas('bookedRooms', function ($q) {
-        //         $q->whereIn('status', [
-        //             'confirmed',
-        //             'checked_in',
-        //             'checked_out'
-        //         ]);
-        //     });
-        // if ($isStaff) {
-        //     $totalRevenueQuery->whereBetween('updated_at', [$todayStart, $todayEnd]);
-        // }
-        // $totalRevenue = $totalRevenueQuery->sum('total_price');
 
         // EXPENSES
         $totalExpensesQuery = CashTransaction::where('type', 'pay_out');
@@ -132,32 +103,10 @@ class DashboardController extends Controller
         $startOfLastWeek = Carbon::now()->subWeek()->startOfWeek();
         $endOfLastWeek   = Carbon::now()->subWeek()->endOfWeek();
 
-        // $thisWeekRevenue = Booking::whereBetween('created_at', [$startOfThisWeek, $endOfThisWeek])
-        //     ->whereHas('bookedRooms', function ($q) {
-        //         $q->whereIn('status', ['confirmed', 'checked_in', 'checked_out']);
-        //     })
-        //     ->sum('total_price');
-
-
         $thisWeekRevenue = BookingPayment::where('payment_status', 'paid')
             ->whereBetween('payment_date', [$startOfThisWeek, $endOfThisWeek])
             ->sum('amount');
 
-        // $thisWeekPaid = BookingPayment::where('payment_status', 'paid')
-        //     ->whereBetween('payment_date', [$startOfThisWeek, $endOfThisWeek])
-        //     ->sum('amount');
-
-        // $thisWeekRefunded = BookingPayment::where('payment_status', 'refunded')
-        //     ->whereBetween('payment_date', [$startOfThisWeek, $endOfThisWeek])
-        //     ->sum('amount');
-
-        // $thisWeekRevenue = $thisWeekPaid - $thisWeekRefunded;
-
-        // $lastWeekRevenue = Booking::whereBetween('created_at', [$startOfLastWeek, $endOfLastWeek])
-        //     ->whereHas('bookedRooms', function ($q) {
-        //         $q->whereIn('status', ['confirmed', 'checked_in', 'checked_out']);
-        //     })
-        //     ->sum('total_price');
         $lastWeekPaid = BookingPayment::where('payment_status', 'paid')
             ->whereBetween('payment_date', [$startOfLastWeek, $endOfLastWeek])
             ->sum('amount');
@@ -168,60 +117,19 @@ class DashboardController extends Controller
 
         $lastWeekRevenue = $lastWeekPaid - $lastWeekRefunded;
 
-        if ($isStaff) {
-            $todayPaid = BookingPayment::where('payment_status', 'paid')
-                ->whereDate('payment_date', $today)
-                ->sum('amount');
-
-            $todayRefunded = BookingPayment::where('payment_status', 'refunded')
-                ->whereDate('payment_date', $today)
-                ->sum('amount');
-
-            $todayRevenue = $todayPaid - $todayRefunded;
-            // $todayRevenue = Booking::whereDate('updated_at', $today)
-            //     ->whereHas('bookedRooms', function ($q) {
-            //         $q->whereIn('status', ['confirmed', 'checked_in', 'checked_out']);
-            //     })
-            //     ->sum('total_price');
-
-            // 
-            $yesterdayPaid = BookingPayment::where('payment_status', 'paid')
-                ->whereDate('payment_date', $yesterday)
-                ->sum('amount');
-
-            $yesterdayRefunded = BookingPayment::where('payment_status', 'refunded')
-                ->whereDate('payment_date', $yesterday)
-                ->sum('amount');
-
-            $yesterdayRevenue = $yesterdayPaid - $yesterdayRefunded;
-
-            $revenueChange = $yesterdayRevenue > 0 ? min((($todayRevenue - $yesterdayRevenue) / $yesterdayRevenue) * 100, 100) : ($todayRevenue > 0 ? 100 : 0);
-        } else {
-            $revenueChange = $lastWeekRevenue > 0 ? min((($thisWeekRevenue - $lastWeekRevenue) / $lastWeekRevenue) * 100, 100) : ($thisWeekRevenue > 0 ? 100 : 0);
-        }
+        // Week-over-week for both staff and admin
+        $revenueChange = $lastWeekRevenue > 0 ? min((($thisWeekRevenue - $lastWeekRevenue) / $lastWeekRevenue) * 100, 100) : ($thisWeekRevenue > 0 ? 100 : 0);
 
         $thisWeekExpenses = CashTransaction::where('type', 'pay_out')->whereBetween('created_at', [$startOfThisWeek, $endOfThisWeek])->sum('amount');
         $lastWeekExpenses = CashTransaction::where('type', 'pay_out')->whereBetween('created_at', [$startOfLastWeek, $endOfLastWeek])->sum('amount');
 
-        if ($isStaff) {
-            $todayExpenses     = CashTransaction::where('type', 'pay_out')->whereDate('created_at', $today)->sum('amount');
-            $yesterdayExpenses = CashTransaction::where('type', 'pay_out')->whereDate('created_at', $yesterday)->sum('amount');
-            $expensesChange    = $yesterdayExpenses > 0 ? min((($todayExpenses - $yesterdayExpenses) / $yesterdayExpenses) * 100, 100) : ($todayExpenses > 0 ? 100 : 0);
-        } else {
-            $expensesChange = $lastWeekExpenses > 0 ? min((($thisWeekExpenses - $lastWeekExpenses) / $lastWeekExpenses) * 100, 100) : ($thisWeekExpenses > 0 ? 100 : 0);
-        }
+        $expensesChange = $lastWeekExpenses > 0 ? min((($thisWeekExpenses - $lastWeekExpenses) / $lastWeekExpenses) * 100, 100) : ($thisWeekExpenses > 0 ? 100 : 0);
 
         $totalProfit    = $totalRevenue - $totalExpenses;
         $thisWeekProfit = $thisWeekRevenue - $thisWeekExpenses;
         $lastWeekProfit = $lastWeekRevenue - $lastWeekExpenses;
 
-        if ($isStaff) {
-            $todayProfit     = $todayRevenue - $todayExpenses;
-            $yesterdayProfit = $yesterdayRevenue - $yesterdayExpenses;
-            $profitChange    = $yesterdayProfit != 0 ? min((($todayProfit - $yesterdayProfit) / abs($yesterdayProfit)) * 100, 100) : ($todayProfit > 0 ? 100 : 0);
-        } else {
-            $profitChange = $lastWeekProfit != 0 ? min((($thisWeekProfit - $lastWeekProfit) / abs($lastWeekProfit)) * 100, 100) : ($thisWeekProfit > 0 ? 100 : 0);
-        }
+        $profitChange = $lastWeekProfit != 0 ? min((($thisWeekProfit - $lastWeekProfit) / abs($lastWeekProfit)) * 100, 100) : ($thisWeekProfit > 0 ? 100 : 0);
 
         // RECENT BOOKINGS
         $recentBookings = Booking::with([
@@ -233,24 +141,6 @@ class DashboardController extends Controller
             ->latest()
             ->limit(5)
             ->get();
-        // $recentBookings = Booking::with([
-        //     'user',
-        //     'walkInGuest',
-        //     'bookedRooms.room',
-        //     'payments',
-        // ])->latest()->limit(5)->get();
-
-        // $recentBookings->each(function ($booking) {
-
-        //     // $booking->booking_status =
-        //     //     $booking->bookedRooms->first()?->status ?? 'pending';
-        //     $latestPayment = $booking->payments
-        //         ->sortByDesc('payment_date')
-        //         ->first();
-
-        //     $booking->booking_status =
-        //         $latestPayment?->payment_status ?? 'pending';
-        // });
 
         // OCCUPANCY STATUS
         $occupancyStatus = 'normal';
@@ -293,8 +183,8 @@ class DashboardController extends Controller
                 ['name' => 'Reserved',    'value' => $reserved,    'color' => '#fbbf24'],
                 ['name' => 'Occupied',    'value' => $occupied,    'color' => '#3b82f6'],
                 ['name' => 'Maintenance', 'value' => $maintenance, 'color' => '#ef4444'],
-                ['name' => 'Preparing',       'value' => $preparing,       'color' => '#8b5cf6'],
-                ['name' => 'Ongoing',    'value' => $ongoing,    'color' => '#f59e0b'],
+                ['name' => 'Preparing',   'value' => $preparing,   'color' => '#8b5cf6'],
+                ['name' => 'Ongoing',     'value' => $ongoing,     'color' => '#f59e0b'],
             ],
         ]);
     }
@@ -383,8 +273,11 @@ class DashboardController extends Controller
         $user = Auth::user();
         $isStaff = $user->role === 'staff';
 
-        $todayStart = Carbon::today()->startOfDay();
-        $todayEnd = Carbon::today()->endOfDay();
+        // Staff: totals run from the latest of (last remittance, current open shift).
+        $todayStart = $isStaff
+            ? $this->staffWindowStart()
+            : Carbon::create(2000, 1, 1)->startOfDay();
+        $todayEnd = Carbon::now();
         $today = Carbon::today();
         $yesterday = Carbon::yesterday();
         $currentYear = Carbon::now()->year;
@@ -408,15 +301,15 @@ class DashboardController extends Controller
         $occupied    = $roomCounts['occupied']    ?? 0;
         $available   = $roomCounts['available']   ?? 0;
         $maintenance = $roomCounts['maintenance'] ?? 0;
-        $ongoing    = $roomCounts['ongoing']    ?? 0;
-        $preparing       = $roomCounts['preparing']       ?? 0;
+        $ongoing     = $roomCounts['ongoing']     ?? 0;
+        $preparing   = $roomCounts['preparing']   ?? 0;
 
         $totalActiveRooms = $occupied + $available + $ongoing + $preparing;
         $currentOccupancyRate = $totalActiveRooms > 0
             ? round(($occupied / $totalActiveRooms) * 100, 2)
             : 0;
 
-        // BOOKINGS - using booked_rooms status (FIXED)
+        // BOOKINGS - using booked_rooms status
         if ($isStaff) {
             $activeBookings = Booking::whereNull('deleted_at')
                 ->whereHas('bookedRooms', function ($q) {
@@ -427,7 +320,7 @@ class DashboardController extends Controller
             $activeBookings = Booking::whereNull('deleted_at')->count();
         }
 
-        // REVENUE - using booked_rooms status
+        // REVENUE
         $payments = BookingPayment::query();
 
         if ($isStaff) {
@@ -439,25 +332,6 @@ class DashboardController extends Controller
         $totalRevenue = (clone $payments)
             ->where('payment_status', 'paid')
             ->sum('amount');
-
-        // $totalPaid = (clone $payments)
-        //     ->where('payment_status', 'paid')
-        //     ->sum('amount');
-
-        // $totalRefunded = (clone $payments)
-        //     ->where('payment_status', 'refunded')
-        //     ->sum('amount');
-
-        // $totalRevenue = $totalPaid - $totalRefunded;
-        // $totalRevenueQuery = Booking::whereNull('deleted_at')
-        //     ->whereYear('created_at', $currentYear)
-        //     ->whereHas('bookedRooms', function ($q) {
-        //         $q->whereIn('status', ['confirmed', 'checked_in', 'checked_out']);
-        //     });
-        // if ($isStaff) {
-        //     $totalRevenueQuery->whereBetween('updated_at', [$todayStart, $todayEnd]);
-        // }
-        // $totalRevenue = $totalRevenueQuery->sum('total_price');
 
         // EXPENSES
         $totalExpensesQuery = CashTransaction::where('type', 'pay_out');
@@ -472,11 +346,6 @@ class DashboardController extends Controller
         $startOfLastWeek = Carbon::now()->subWeek()->startOfWeek();
         $endOfLastWeek   = Carbon::now()->subWeek()->endOfWeek();
 
-        // $thisWeekRevenue = Booking::whereBetween('created_at', [$startOfThisWeek, $endOfThisWeek])
-        //     ->whereHas('bookedRooms', function ($q) {
-        //         $q->whereIn('status', ['confirmed', 'checked_in', 'checked_out']);
-        //     })
-        //     ->sum('total_price');
         $thisWeekPaid = BookingPayment::where('payment_status', 'paid')
             ->whereBetween('payment_date', [$startOfThisWeek, $endOfThisWeek])
             ->sum('amount');
@@ -486,12 +355,6 @@ class DashboardController extends Controller
             ->sum('amount');
 
         $thisWeekRevenue = $thisWeekPaid - $thisWeekRefunded;
-
-        // $lastWeekRevenue = Booking::whereBetween('created_at', [$startOfLastWeek, $endOfLastWeek])
-        //     ->whereHas('bookedRooms', function ($q) {
-        //         $q->whereIn('status', ['confirmed', 'checked_in', 'checked_out']);
-        //     })
-        //     ->sum('total_price');
 
         $lastWeekPaid = BookingPayment::where('payment_status', 'paid')
             ->whereBetween('payment_date', [$startOfLastWeek, $endOfLastWeek])
@@ -503,42 +366,6 @@ class DashboardController extends Controller
 
         $lastWeekRevenue = $lastWeekPaid - $lastWeekRefunded;
 
-        // if ($isStaff) {
-        //     // $todayRevenue = Booking::whereDate('updated_at', $today)
-        //     //     ->whereHas('bookedRooms', function ($q) {
-        //     //         $q->whereIn('status', ['confirmed', 'checked_in', 'checked_out']);
-        //     //     })
-        //     //     ->sum('total_price');
-        //     $todayPaid = BookingPayment::where('payment_status', 'paid')
-        //         ->whereDate('payment_date', $today)
-        //         ->sum('amount');
-
-        //     $todayRefunded = BookingPayment::where('payment_status', 'refunded')
-        //         ->whereDate('payment_date', $today)
-        //         ->sum('amount');
-
-        //     $todayRevenue = $todayPaid - $todayRefunded;
-
-        //     // $yesterdayRevenue = Booking::whereDate('created_at', $yesterday)
-        //     //     ->whereHas('bookedRooms', function ($q) {
-        //     //         $q->whereIn('status', ['confirmed', 'checked_in', 'checked_out']);
-        //     //     })
-        //     //     ->sum('total_price');
-        //     $yesterdayPaid = BookingPayment::where('payment_status', 'paid')
-        //         ->whereDate('payment_date', $yesterday)
-        //         ->sum('amount');
-
-        //     $yesterdayRefunded = BookingPayment::where('payment_status', 'refunded')
-        //         ->whereDate('payment_date', $yesterday)
-        //         ->sum('amount');
-
-        //     $yesterdayRevenue = $yesterdayPaid - $yesterdayRefunded;
-
-        //     $revenueChange = $yesterdayRevenue > 0 ? min((($todayRevenue - $yesterdayRevenue) / $yesterdayRevenue) * 100, 100) : ($todayRevenue > 0 ? 100 : 0);
-        // } else {
-        //     $revenueChange = $lastWeekRevenue > 0 ? min((($thisWeekRevenue - $lastWeekRevenue) / $lastWeekRevenue) * 100, 100) : ($thisWeekRevenue > 0 ? 100 : 0);
-        // }
-
         $revenueChange = $lastWeekRevenue > 0
             ? min(
                 (($thisWeekRevenue - $lastWeekRevenue) / $lastWeekRevenue) * 100,
@@ -549,13 +376,7 @@ class DashboardController extends Controller
         $thisWeekExpenses = CashTransaction::where('type', 'pay_out')->whereBetween('created_at', [$startOfThisWeek, $endOfThisWeek])->sum('amount');
         $lastWeekExpenses = CashTransaction::where('type', 'pay_out')->whereBetween('created_at', [$startOfLastWeek, $endOfLastWeek])->sum('amount');
 
-        if ($isStaff) {
-            $todayExpenses     = CashTransaction::where('type', 'pay_out')->whereDate('created_at', $today)->sum('amount');
-            $yesterdayExpenses = CashTransaction::where('type', 'pay_out')->whereDate('created_at', $yesterday)->sum('amount');
-            $expensesChange    = $yesterdayExpenses > 0 ? min((($todayExpenses - $yesterdayExpenses) / $yesterdayExpenses) * 100, 100) : ($todayExpenses > 0 ? 100 : 0);
-        } else {
-            $expensesChange = $lastWeekExpenses > 0 ? min((($thisWeekExpenses - $lastWeekExpenses) / $lastWeekExpenses) * 100, 100) : ($thisWeekExpenses > 0 ? 100 : 0);
-        }
+        $expensesChange = $lastWeekExpenses > 0 ? min((($thisWeekExpenses - $lastWeekExpenses) / $lastWeekExpenses) * 100, 100) : ($thisWeekExpenses > 0 ? 100 : 0);
 
         $totalProfit    = $totalRevenue - $totalExpenses;
         $thisWeekProfit = $thisWeekRevenue - $thisWeekExpenses;
@@ -568,14 +389,6 @@ class DashboardController extends Controller
             )
             : ($thisWeekProfit > 0 ? 100 : 0);
 
-        // if ($isStaff) {
-        //     $todayProfit     = $todayRevenue - $todayExpenses;
-        //     $yesterdayProfit = $yesterdayRevenue - $yesterdayExpenses;
-        //     $profitChange    = $yesterdayProfit != 0 ? min((($todayProfit - $yesterdayProfit) / abs($yesterdayProfit)) * 100, 100) : ($todayProfit > 0 ? 100 : 0);
-        // } else {
-        //     $profitChange = $lastWeekProfit != 0 ? min((($thisWeekProfit - $lastWeekProfit) / abs($lastWeekProfit)) * 100, 100) : ($thisWeekProfit > 0 ? 100 : 0);
-        // }
-
         // RECENT BOOKINGS
         $recentBookings = Booking::with([
             'user',
@@ -586,94 +399,11 @@ class DashboardController extends Controller
             ->latest()
             ->limit(5)
             ->get();
-        // $recentBookings = Booking::with([
-        //     'user',
-        //     'walkInGuest',
-        //     'bookedRooms.room',
-        //     'payments' => function ($query) {
-        //         $query->orderByDesc('payment_date');
-        //     },
-        // ])
-        //     ->latest()
-        //     ->limit(5)
-        //     ->get();
-        // $recentBookings = Booking::with([
-        //     'user',
-        //     'walkInGuest',
-        //     'bookedRooms.room',
-        // ])->latest()->limit(5)->get();
 
         $recentBookings->each(function ($booking) {
-
             $booking->booking_status =
                 $booking->bookedRooms->first()?->status ?? 'pending';
         });
-
-        /* OLD OCCUPANCY COMPUTATION (disabled)
-        $allBookings = Booking::whereNull('deleted_at')
-            ->with(['bookedRooms' => function ($q) {
-                $q->with('room:id,status,deleted_at');
-            }])
-            ->get();
-
-        $totalRoomsCount = $totalActiveRooms;
-
-        $getOccupancyForDate = function ($dateString) use ($allBookings, $totalRoomsCount) {
-            if ($totalRoomsCount === 0) return 0;
-
-            $targetDate = Carbon::parse($dateString);
-            $today = Carbon::today();
-            $occupiedRoomIds = [];
-
-            foreach ($allBookings as $booking) {
-
-                $isActive = false;
-
-                foreach ($booking->bookedRooms as $br) {
-
-                    $checkInDate = Carbon::parse($br->check_in_date);
-
-                    $checkOutDate = $br->check_out_date
-                        ? Carbon::parse($br->check_out_date)
-                        : null;
-
-                    $status = $br->status;
-
-                    if ($status === 'checked_in') {
-                        $isActive = $targetDate->gte($checkInDate);
-                        if ($br->check_out_time && $targetDate->gt(Carbon::parse($br->check_out_time))) {
-                            $isActive = false;
-                        }
-                    } elseif ($status === 'checked_out') {
-                        if ($br->check_out_time) {
-                            $co = Carbon::parse($br->check_out_time);
-                            if ($targetDate->gte($checkInDate) && $targetDate->lte($co)) {
-                                $isActive = true;
-                                break;
-                            }
-                        }
-                    } elseif ($status === 'confirmed') {
-                        if ($checkOutDate && $targetDate->gte($checkInDate) && $targetDate->lte($checkOutDate)) {
-                            if ($targetDate->gt($today) || ($targetDate->eq($today) && $br->check_in_time)) {
-                                $isActive = true;
-                            }
-                        }
-                    }
-                }
-
-                if ($isActive) {
-                    foreach ($booking->bookedRooms as $br) {
-                        if ($br->room && $br->room->status !== 'maintenance' && $br->room->deleted_at === null) {
-                            $occupiedRoomIds[$br->room_id] = true;
-                        }
-                    }
-                }
-            }
-
-            return round(min((count($occupiedRoomIds) / $totalRoomsCount) * 100, 100), 2);
-        };
-
-               */
 
         // OCCUPANCY TREND - accurate per-day computation
         $occByDate = $this->occupancyByDate(
@@ -748,16 +478,9 @@ class DashboardController extends Controller
             ];
         }
 
-        // FINANCIAL TREND — bulk queries (FIXED)
+        // FINANCIAL TREND — bulk queries
         $thirtyDaysAgo = Carbon::today()->subDays(29)->startOfDay();
 
-        // $dailyRevenueRaw = BookingPayment::where('created_at', '>=', $thirtyDaysAgo)
-        //     ->whereHas('bookedRooms', function ($q) {
-        //         $q->whereIn('status', ['confirmed', 'checked_in', 'checked_out']);
-        //     })
-        //     ->selectRaw('DATE(created_at) as date, SUM(total_price) as total')
-        //     ->groupBy('date')
-        //     ->pluck('total', 'date');
         $dailyPaidRaw = BookingPayment::where('payment_status', 'paid')
             ->where('payment_date', '>=', $thirtyDaysAgo)
             ->selectRaw('DATE(payment_date) as date, SUM(amount) as total')
@@ -778,12 +501,11 @@ class DashboardController extends Controller
 
         $financialTrend = [];
         for ($i = 29; $i >= 0; $i--) {
-            $date             = Carbon::today()->subDays($i);
-            $dateStr          = $date->toDateString();
-            // $rev              = $dailyRevenueRaw[$dateStr] ?? 0;
+            $date    = Carbon::today()->subDays($i);
+            $dateStr = $date->toDateString();
             $rev = ($dailyPaidRaw[$dateStr] ?? 0)
                 - ($dailyRefundRaw[$dateStr] ?? 0);
-            $exp              = $dailyExpensesRaw[$dateStr] ?? 0;
+            $exp = $dailyExpensesRaw[$dateStr] ?? 0;
             $financialTrend[] = [
                 'name'     => $date->format('M d'),
                 'date'     => $dateStr,
@@ -794,13 +516,6 @@ class DashboardController extends Controller
         }
 
         // YEARLY TREND
-        // $yearlyRevenueRaw = BookingPayment::whereNull('deleted_at')
-        //     ->whereYear('created_at', $currentYear)
-        //     ->whereHas('bookedRooms', function ($q) {
-        //         $q->whereIn('status', ['confirmed', 'checked_in', 'checked_out']);
-        //     })
-        //     ->selectRaw('MONTH(created_at) as month, SUM(total_price) as total')
-        //     ->groupBy('month')->pluck('total', 'month');
         $yearlyPaidRaw = BookingPayment::where('payment_status', 'paid')
             ->whereYear('payment_date', $currentYear)
             ->selectRaw('MONTH(payment_date) as month, SUM(amount) as total')
@@ -822,8 +537,7 @@ class DashboardController extends Controller
         for ($m = 1; $m <= 12; $m++) {
             $rev = ($yearlyPaidRaw[$m] ?? 0)
                 - ($yearlyRefundRaw[$m] ?? 0);
-            // $rev           = $yearlyRevenueRaw[$m] ?? 0;
-            $exp           = $yearlyExpensesRaw[$m] ?? 0;
+            $exp = $yearlyExpensesRaw[$m] ?? 0;
             $yearlyTrend[] = [
                 'name'     => Carbon::create()->month($m)->format('M'),
                 'date'     => Carbon::create($currentYear, $m, 1)->toDateString(),
@@ -834,13 +548,6 @@ class DashboardController extends Controller
         }
 
         // LAST YEAR TREND
-        // $lastYearRevenueRaw = BookingPayment::whereNull('deleted_at')
-        //     ->whereYear('created_at', $lastYear)
-        //     ->whereHas('bookedRooms', function ($q) {
-        //         $q->whereIn('status', ['confirmed', 'checked_in', 'checked_out']);
-        //     })
-        //     ->selectRaw('MONTH(created_at) as month, SUM(total_price) as total')
-        //     ->groupBy('month')->pluck('total', 'month');
         $lastYearPaidRaw = BookingPayment::where('payment_status', 'paid')
             ->whereYear('payment_date', $lastYear)
             ->selectRaw('MONTH(payment_date) as month, SUM(amount) as total')
@@ -860,10 +567,9 @@ class DashboardController extends Controller
 
         $lastYearTrend = [];
         for ($m = 1; $m <= 12; $m++) {
-            // $rev             = $lastYearRevenueRaw[$m] ?? 0;
-            $rev                = ($lastYearPaidRaw[$m] ?? 0)
+            $rev = ($lastYearPaidRaw[$m] ?? 0)
                 - ($lastYearRefundRaw[$m] ?? 0);
-            $exp             = $lastYearExpensesRaw[$m] ?? 0;
+            $exp = $lastYearExpensesRaw[$m] ?? 0;
             $lastYearTrend[] = [
                 'name'     => Carbon::create()->month($m)->format('M'),
                 'date'     => Carbon::create($lastYear, $m, 1)->toDateString(),
@@ -919,8 +625,8 @@ class DashboardController extends Controller
                 ['name' => 'Available',   'value' => $available,   'color' => '#2e7d64'],
                 ['name' => 'Occupied',    'value' => $occupied,    'color' => '#3b82f6'],
                 ['name' => 'Maintenance', 'value' => $maintenance, 'color' => '#ef4444'],
-                ['name' => 'Preparing',       'value' => $preparing,       'color' => '#8b5cf6'],
-                ['name' => 'Ongoing',    'value' => $ongoing,    'color' => '#f59e0b'],
+                ['name' => 'Preparing',   'value' => $preparing,   'color' => '#8b5cf6'],
+                ['name' => 'Ongoing',     'value' => $ongoing,     'color' => '#f59e0b'],
             ],
             'trend'          => $trend,
             'thirtyDayTrend' => $thirtyDayTrend,
@@ -930,6 +636,37 @@ class DashboardController extends Controller
             'yearlyTrend'    => $yearlyTrend,
             'lastYearTrend'  => $lastYearTrend,
         ]);
+    }
+
+    /**
+     * Start of the staff's accountability window:
+     * the latest of (their last remittance, their current open shift).
+     * Uses remittance created_at (when staff declared), not received_at.
+     */
+    private function staffWindowStart(): Carbon
+    {
+        $userId = Auth::id();
+
+        $lastRemit = Remittance::where('staff_id', $userId)
+            ->latest('created_at')
+            ->value('created_at');
+
+        $shiftOpen = Shift::where('opened_by', $userId)
+            ->whereNull('closed_at')
+            ->latest('opened_at')
+            ->value('opened_at');
+
+        $candidates = array_filter([
+            $lastRemit ? Carbon::parse($lastRemit) : null,
+            $shiftOpen ? Carbon::parse($shiftOpen) : null,
+        ]);
+
+        // No shift and no remittance: show empty stats
+        if (empty($candidates)) {
+            return Carbon::now();
+        }
+
+        return collect($candidates)->sort()->last(); // pinakabago
     }
 
     /**

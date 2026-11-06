@@ -17,6 +17,9 @@ Route::apiResource('reviews', ReviewController::class);
 // =============================================
 Route::prefix('reports')->controller(ReportController::class)->group(function () {
 
+    // ── Global search ──
+    Route::get('/search', 'globalSearch');     // GET /api/reports/search?q=...
+
     // ── Booking reports ──
     Route::get('/', 'index');                  // GET /api/reports
     Route::get('/bookings', 'index');          // GET /api/reports/bookings (alias)

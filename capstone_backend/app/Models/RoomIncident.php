@@ -17,6 +17,8 @@ class RoomIncident extends Model
         'report_type',
         'status',
         'note',
+        'damage_cost',
+        'settled_at',
         'photos',
         'reported_at',
         'resolved_at',
@@ -24,8 +26,10 @@ class RoomIncident extends Model
 
     protected $casts = [
         'photos' => 'array',
+        'damage_cost' => 'decimal:2',
         'reported_at' => 'datetime',
         'resolved_at' => 'datetime',
+        'settled_at' => 'datetime',
     ];
 
     // Relationships
@@ -47,5 +51,10 @@ class RoomIncident extends Model
     public function booking()
     {
         return $this->belongsTo(Booking::class);
+    }
+
+    public function notifications()
+    {
+        return $this->hasMany(Notification::class, 'room_incident_id');
     }
 }

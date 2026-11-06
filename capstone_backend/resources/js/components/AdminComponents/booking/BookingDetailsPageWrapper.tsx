@@ -30,6 +30,9 @@ import "nprogress/nprogress.css";
 
 const { Text } = Typography;
 
+// Dapat pareho ng LATE_CHECKOUT_GRACE_MINUTES sa BookedRoomController
+const LATE_CHECKOUT_GRACE_MINUTES = 60;
+
 // Configure NProgress
 nProgress.configure({
     minimum: 0.2,
@@ -892,7 +895,13 @@ export default function BookingDetailsPageWrapper() {
 
     const getLateCheckoutFee = (br: any): number => {
         if (!br?.expected_checkout_at) return 0;
-        if (dayjs().isBefore(dayjs(br.expected_checkout_at))) return 0;
+
+        const graceEnds = dayjs(br.expected_checkout_at).add(
+            LATE_CHECKOUT_GRACE_MINUTES,
+            "minute",
+        );
+        if (!dayjs().isAfter(graceEnds)) return 0;
+
         return Number(br.room?.room_type?.late_checkout_fee ?? 0);
     };
 

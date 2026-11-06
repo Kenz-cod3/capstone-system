@@ -3,7 +3,6 @@ import {
     Avatar,
     Spin,
     Empty,
-    Badge,
     Descriptions,
     Table,
 } from "antd";
@@ -12,9 +11,6 @@ import {
     UserOutlined,
     CheckCircleOutlined,
     HistoryOutlined,
-    DollarOutlined,
-    CalendarOutlined,
-    TrophyOutlined,
     InfoCircleOutlined,
     CloseOutlined,
 } from "@ant-design/icons";
@@ -27,18 +23,20 @@ export interface User {
     id: number;
     first_name: string;
     last_name: string;
-    email: string;
+    email?: string; // Optional for walk-ins
     contact_number?: string;
     address?: string;
     profile_image?: string;
     role: string;
-    is_active: boolean;
+    is_active?: boolean; // Optional for walk-ins
     email_verified_at?: string;
     created_at: string;
     updated_at: string;
     last_login?: string;
     total_bookings?: number;
     total_spent?: number;
+    full_name?: string; // Added for walk-ins
+    is_walk_in?: boolean; // Added flag to distinguish
 }
 
 export interface BookingDetails {
@@ -74,8 +72,18 @@ export interface BookingDetails {
                 short_stay_price?: number;
             };
         };
+        booking_add_ons?: Array<{
+            id: number;
+            quantity: number;
+            subtotal: number;
+            add_on: {
+                id: number;
+                add_on_name: string;
+                price: number;
+            };
+        }>;
     }>;
-    add_ons: Array<{
+    add_ons?: Array<{
         id: number;
         add_on_name: string;
         price: number;
@@ -119,13 +127,6 @@ const getAvatarUrl = (user: User, baseUrl: string) => {
         : `${baseUrl}/storage/${user.profile_image}`;
 };
 
-const getLoyaltyLevel = (totalSpent = 0) => {
-    if (totalSpent > 50000) return { level: "Platinum", color: "#3b82f6", bg: "#dbeafe" };
-    if (totalSpent > 25000) return { level: "Gold", color: "#d97706", bg: "#fef3c7" };
-    if (totalSpent > 10000) return { level: "Silver", color: "#6b7280", bg: "#f3f4f6" };
-    return { level: "Bronze", color: "#cd7f32", bg: "#fef3c7" };
-};
-
 const formatCurrency = (amount: number | string) =>
     new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP", minimumFractionDigits: 2 })
         .format(Number(amount || 0));
@@ -145,9 +146,6 @@ const STATUS_LABELS: Record<string, string> = {
     pending: "Pending", confirmed: "Confirmed", cancelled: "Cancelled",
 };
 
-// Some booking sources (e.g. the raw /bookings endpoint) don't return a
-// top-level `booking_status` — only each room has its own `status`. Mirror
-// the same derivation used on the Walk-in Guests page so the pill isn't blank.
 const getBookingStatus = (booking: BookingDetails): string => {
     if (booking.booking_status) return booking.booking_status;
 
@@ -164,8 +162,9 @@ const getBookingStatus = (booking: BookingDetails): string => {
 
 const StatusPill = ({ status }: { status: string }) => (
     <span
-        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold capitalize ${STATUS_CLASSES[status] || "bg-gray-100 text-gray-600"
-            }`}
+        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold capitalize ${
+            STATUS_CLASSES[status] || "bg-gray-100 text-gray-600"
+        }`}
     >
         {STATUS_LABELS[status] || status}
     </span>
@@ -183,11 +182,9 @@ export default function GuestDetailModal({
     useEffect(() => {
         if (open) {
             setShouldRender(true);
-            // Small delay to ensure DOM is ready
             setTimeout(() => setIsAnimating(true), 10);
         } else {
             setIsAnimating(false);
-            // Remove from DOM after animation completes
             const timer = setTimeout(() => setShouldRender(false), 300);
             return () => clearTimeout(timer);
         }
@@ -202,9 +199,9 @@ export default function GuestDetailModal({
 
     if (!shouldRender) return null;
 
-    const loyalty = getLoyaltyLevel(guestDetails?.summary.total_spent);
+    const displayName = selectedUser?.full_name || `${selectedUser?.first_name ?? ""} ${selectedUser?.last_name ?? ""}`.trim();
 
-    // ── Booking History columns (matches Walk-in Guests layout) ──
+    // ── Booking History columns ──
     const bookingColumns: ColumnsType<BookingDetails> = [
         {
             title: "Reference",
@@ -254,8 +251,9 @@ export default function GuestDetailModal({
 
     return (
         <div
-            className={`fixed inset-0 z-[1000] flex flex-col bg-white font-['DM_Sans',sans-serif] transition-transform duration-300 ease-out ${isAnimating ? 'translate-y-0' : 'translate-y-full'
-                }`}
+            className={`fixed inset-0 z-[1000] flex flex-col bg-white font-['DM_Sans',sans-serif] transition-transform duration-300 ease-out ${
+                isAnimating ? 'translate-y-0' : 'translate-y-full'
+            }`}
             style={{
                 fontFamily: "'DM Sans', sans-serif",
                 transform: isAnimating ? 'translateY(0)' : 'translateY(100%)'
@@ -277,30 +275,27 @@ export default function GuestDetailModal({
                             <div>
                                 <h1 className="text-xl font-bold text-[#1a1a18] m-0"
                                     style={{ fontFamily: "'Playfair Display', serif" }}>
-                                    {selectedUser.first_name} {selectedUser.last_name}
+                                    {displayName}
                                 </h1>
-                                <p className="text-xs text-[#8a8878] m-0 mt-0.5">{selectedUser.email}</p>
+                                {selectedUser.email ? (
+                                    <p className="text-xs text-[#8a8878] m-0 mt-0.5">{selectedUser.email}</p>
+                                ) : (
+                                    <p className="text-xs text-[#8a8878] m-0 mt-0.5">Walk-in Guest</p>
+                                )}
                             </div>
                         </>
                     )}
                 </div>
 
                 <div className="flex items-center gap-3">
-                    {/* Loyalty badge */}
-                    {/* {guestDetails && (
-                        <span
-                            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold"
-                            style={{ background: loyalty.bg, color: loyalty.color }}
-                        >
-                            <TrophyOutlined />
-                            {loyalty.level} Member
-                        </span>
-                    )} */}
-                    {/* Active badge */}
-                    {selectedUser && (
-                        <span className={`inline-flex items-center px-3 py-1.5 rounded-full text-xs font-semibold ${selectedUser.is_active ? "bg-[#e8f5ee] text-[#1e7a45]" : "bg-[#f2f0eb] text-[#6b6960]"
-                            }`}>
-                            {selectedUser.is_active ? "Active" : "Inactive"}
+                    {/* Active badge - hide for walk-ins */}
+                    {selectedUser && selectedUser.email && (
+                        <span className={`inline-flex items-center px-3 py-1.5 rounded-full text-xs font-semibold ${
+                            selectedUser.is_active !== false
+                                ? "bg-[#e8f5ee] text-[#1e7a45]"
+                                : "bg-[#f2f0eb] text-[#6b6960]"
+                        }`}>
+                            {selectedUser.is_active !== false ? "Active" : "Inactive"}
                         </span>
                     )}
                     {/* Close button */}
@@ -366,10 +361,11 @@ export default function GuestDetailModal({
                                         <button
                                             key={tab}
                                             onClick={() => setActiveTab(tab)}
-                                            className={`flex items-center gap-2 px-4 py-4 text-sm font-semibold transition-all border-b-2 -mb-px ${activeTab === tab
-                                                ? "text-[#3eb489] border-[#3eb489]"
-                                                : "text-[#8a8878] border-transparent hover:text-[#1a1a18]"
-                                                }`}
+                                            className={`flex items-center gap-2 px-4 py-4 text-sm font-semibold transition-all border-b-2 -mb-px ${
+                                                activeTab === tab
+                                                    ? "text-[#3eb489] border-[#3eb489]"
+                                                    : "text-[#8a8878] border-transparent hover:text-[#1a1a18]"
+                                            }`}
                                         >
                                             {tab === "overview" ? <InfoCircleOutlined /> : <HistoryOutlined />}
                                             {tab === "overview" ? "Guest Information" : "Booking History"}
@@ -391,8 +387,9 @@ export default function GuestDetailModal({
                                                 <p className="text-[10px] font-bold uppercase tracking-widest text-[#8a8878] mb-4">Personal Information</p>
                                                 <div className="flex flex-col gap-3">
                                                     {[
-                                                        { label: "Full Name", value: `${guestDetails.guest?.first_name ?? ""} ${guestDetails.guest?.last_name ?? ""}`.trim() || "—" },
-                                                        { label: "Email", value: guestDetails.guest?.email || "—" },
+                                                        { label: "Full Name", value: displayName || "—" },
+                                                        // Only show Email if it exists
+                                                        ...(guestDetails.guest?.email ? [{ label: "Email", value: guestDetails.guest.email }] : []),
                                                         { label: "Contact Number", value: guestDetails.guest?.contact_number || "—" },
                                                         { label: "Address", value: guestDetails.guest?.address || "—" },
                                                     ].map(({ label, value }) => (
@@ -408,33 +405,46 @@ export default function GuestDetailModal({
                                             <div>
                                                 <p className="text-[10px] font-bold uppercase tracking-widest text-[#8a8878] mb-4">Account Details</p>
                                                 <div className="flex flex-col gap-3">
-                                                    <div className="flex flex-col gap-0.5">
-                                                        <span className="text-[10px] font-bold uppercase tracking-widest text-[#b0ae9f]">Email Verification</span>
-                                                        {guestDetails.guest?.email_verified_at ? (
-                                                            <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#1e7a45]">
-                                                                <CheckCircleOutlined /> Verified
+                                                    {/* Only show verification if it's an online guest */}
+                                                    {guestDetails.guest?.email && (
+                                                        <div className="flex flex-col gap-0.5">
+                                                            <span className="text-[10px] font-bold uppercase tracking-widest text-[#b0ae9f]">Email Verification</span>
+                                                            {guestDetails.guest?.email_verified_at ? (
+                                                                <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#1e7a45]">
+                                                                    <CheckCircleOutlined /> Verified
+                                                                </span>
+                                                            ) : (
+                                                                <span className="text-sm font-medium text-[#c17a00]">Not Verified</span>
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                    
+                                                    {/* Only show account status for online guests */}
+                                                    {guestDetails.guest?.email && (
+                                                        <div className="flex flex-col gap-0.5">
+                                                            <span className="text-[10px] font-bold uppercase tracking-widest text-[#b0ae9f]">Account Status</span>
+                                                            <span className={`inline-flex items-center gap-1.5 text-sm font-semibold ${guestDetails.guest?.is_active !== false ? "text-[#1e7a45]" : "text-[#6b6960]"}`}>
+                                                                <span className={`w-2 h-2 rounded-full ${guestDetails.guest?.is_active !== false ? "bg-[#3eb489]" : "bg-[#c0bdb4]"}`} />
+                                                                {guestDetails.guest?.is_active !== false ? "Active" : "Inactive"}
                                                             </span>
-                                                        ) : (
-                                                            <span className="text-sm font-medium text-[#c17a00]">Not Verified</span>
-                                                        )}
-                                                    </div>
-                                                    <div className="flex flex-col gap-0.5">
-                                                        <span className="text-[10px] font-bold uppercase tracking-widest text-[#b0ae9f]">Account Status</span>
-                                                        <span className={`inline-flex items-center gap-1.5 text-sm font-semibold ${guestDetails.guest?.is_active ? "text-[#1e7a45]" : "text-[#6b6960]"}`}>
-                                                            <span className={`w-2 h-2 rounded-full ${guestDetails.guest?.is_active ? "bg-[#3eb489]" : "bg-[#c0bdb4]"}`} />
-                                                            {guestDetails.guest?.is_active ? "Active" : "Inactive"}
-                                                        </span>
-                                                    </div>
+                                                        </div>
+                                                    )}
+
                                                     <div className="flex flex-col gap-0.5">
                                                         <span className="text-[10px] font-bold uppercase tracking-widest text-[#b0ae9f]">Member Since</span>
                                                         <span className="text-sm font-medium text-[#1a1a18]">{formatDate(guestDetails.guest?.created_at)}</span>
                                                     </div>
-                                                    <div className="flex flex-col gap-0.5">
-                                                        <span className="text-[10px] font-bold uppercase tracking-widest text-[#b0ae9f]">Last Login</span>
-                                                        <span className="text-sm font-medium text-[#1a1a18]">
-                                                            {guestDetails.guest?.last_login ? formatDate(guestDetails.guest.last_login) : "Never"}
-                                                        </span>
-                                                    </div>
+                                                    
+                                                    {/* Only show last login for online guests */}
+                                                    {guestDetails.guest?.email && (
+                                                        <div className="flex flex-col gap-0.5">
+                                                            <span className="text-[10px] font-bold uppercase tracking-widest text-[#b0ae9f]">Last Login</span>
+                                                            <span className="text-sm font-medium text-[#1a1a18]">
+                                                                {guestDetails.guest?.last_login ? formatDate(guestDetails.guest.last_login) : "Never"}
+                                                            </span>
+                                                        </div>
+                                                    )}
+                                                    
                                                     <div className="flex flex-col gap-0.5">
                                                         <span className="text-[10px] font-bold uppercase tracking-widest text-[#b0ae9f]">Last Visit</span>
                                                         <span className="text-sm font-medium text-[#1a1a18]">
@@ -498,6 +508,26 @@ export default function GuestDetailModal({
                                                                                     {formatCurrency(br.subtotal)}
                                                                                 </span>
                                                                             </div>
+                                                                            
+                                                                            {/* Room Add-ons */}
+                                                                            {br.booking_add_ons && br.booking_add_ons.length > 0 && (
+                                                                                <div className="mt-3 border-t border-[#eeece6] pt-3">
+                                                                                    <div className="text-xs font-semibold text-[#8a8878] mb-2 uppercase tracking-wider">Add-ons</div>
+                                                                                    <div className="space-y-1">
+                                                                                        {br.booking_add_ons.map((addon) => (
+                                                                                            <div key={addon.id} className="flex justify-between text-sm">
+                                                                                                <span className="text-[#6b6960]">
+                                                                                                    {addon.add_on.add_on_name} × {addon.quantity}
+                                                                                                </span>
+                                                                                                <span className="font-medium text-[#1a1a18]">
+                                                                                                    {formatCurrency(addon.subtotal)}
+                                                                                                </span>
+                                                                                            </div>
+                                                                                        ))}
+                                                                                    </div>
+                                                                                </div>
+                                                                            )}
+
                                                                             <div className="mt-3 flex justify-between border-t border-[#eeece6] pt-3">
                                                                                 <span className="font-semibold text-[#6b6960] text-sm">Subtotal</span>
                                                                                 <span className="font-bold text-[#1a1a18]">
@@ -509,8 +539,8 @@ export default function GuestDetailModal({
                                                                 </div>
                                                             </Descriptions.Item>
 
-                                                            {record.add_ons?.length > 0 && (
-                                                                <Descriptions.Item label="Add-ons" span={2}>
+                                                            {record.add_ons && record.add_ons.length > 0 && (
+                                                                <Descriptions.Item label="Booking Add-ons" span={2}>
                                                                     <div className="flex flex-wrap gap-1">
                                                                         {record.add_ons.map((a) => (
                                                                             <span key={a.id} className="px-2 py-0.5 rounded-md text-xs font-semibold bg-orange-100 text-orange-700">

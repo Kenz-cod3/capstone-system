@@ -516,7 +516,11 @@ class BookingController extends Controller
                 'is_read' => false,
             ]);
 
-            broadcast(new NotificationCreated($notification));
+            try {
+                broadcast(new NotificationCreated($notification));
+            } catch (\Throwable $e) {
+                Log::warning('Pusher broadcast failed', ['error' => $e->getMessage()]);
+            }
         }
 
         $guestNotification = Notification::create([
@@ -535,7 +539,11 @@ class BookingController extends Controller
             'is_read' => false,
         ]);
 
-        broadcast(new NotificationCreated($guestNotification));
+        try {
+            broadcast(new NotificationCreated($guestNotification));
+        } catch (\Throwable $e) {
+            Log::warning('Pusher broadcast failed', ['error' => $e->getMessage()]);
+        }
 
         if (Auth::user()?->role === 'staff') {
             StaffActivityLog::create([
@@ -547,7 +555,11 @@ class BookingController extends Controller
             ]);
         }
 
-        event(new DashboardUpdated());
+        try {
+            event(new DashboardUpdated());
+        } catch (\Throwable $e) {
+            Log::warning('Pusher broadcast failed', ['error' => $e->getMessage()]);
+        }
 
         return response()->json([
             'message' => 'Booking created successfully',

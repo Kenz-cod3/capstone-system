@@ -59,6 +59,12 @@ return new class extends Migration
             // DETAILS
             $table->text('note');
 
+            // PRICE OF THE DAMAGE (reference lang para sa staff)
+            $table->decimal('damage_cost', 10, 2)->nullable();
+
+            // kapag may value, bayad/settled na ang damage ng guest
+            $table->timestamp('settled_at')->nullable();
+
             // PHOTO EVIDENCE (multiple photos supported via JSON)
             $table->json('photos')->nullable();
 

@@ -185,6 +185,15 @@ interface WalkInGuest {
     updated_at: string;
 }
 
+interface GuestIncident {
+    id: number;
+    note: string | null;
+    damage_cost: string | number | null;
+    reported_at: string | null;
+    room: { id: number; room_number: string } | null;
+    booking: { id: number; booking_reference: string } | null;
+}
+
 interface QrSession {
     paymentIntentId: string;
     clientKey: string;
@@ -1707,6 +1716,28 @@ function WalkInContent() {
         null,
     );
     const [searchResults, setSearchResults] = useState<WalkInGuest[]>([]);
+    const [guestIncidents, setGuestIncidents] = useState<GuestIncident[]>([]);
+
+    useEffect(() => {
+        if (!selectedGuest) {
+            setGuestIncidents([]);
+            return;
+        }
+        let cancelled = false;
+        api.get("/incidents/guest-history", {
+            params: { walk_in_guest_id: selectedGuest.id },
+        })
+            .then((res) => {
+                if (!cancelled)
+                    setGuestIncidents(Array.isArray(res.data) ? res.data : []);
+            })
+            .catch(() => {
+                if (!cancelled) setGuestIncidents([]);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [selectedGuest?.id]);
     const [searchingGuests, setSearchingGuests] = useState(false);
     const [showGuestModal, setShowGuestModal] = useState(false);
     const [newGuestForm, setNewGuestForm] = useState({
@@ -2560,6 +2591,11 @@ function WalkInContent() {
 
     const totalAmount = calculateTotal();
 
+    const unpaidDamageTotal = guestIncidents.reduce(
+        (sum, i) => sum + (Number(i.damage_cost) || 0),
+        0,
+    );
+
     const splitLegsTotal =
         (Number(splitCashAmount) || 0) + (Number(splitQrphAmount) || 0);
     // After a cancelled QR, only the unpaid leftover can be split.
@@ -2780,6 +2816,136 @@ function WalkInContent() {
                                     onSearchGuests={searchGuests}
                                     searchingGuests={searchingGuests}
                                 />
+
+                                {selectedGuest && guestIncidents.length > 0 && (
+                                    <div
+                                        style={{
+                                            background: T.warnSoft,
+                                            border: `1px solid ${T.warnBorder}`,
+                                            borderRadius: T.radiusLg,
+                                            padding: 16,
+                                        }}
+                                    >
+                                        <div
+                                            style={{
+                                                display: "flex",
+                                                alignItems: "center",
+                                                justifyContent: "space-between",
+                                                gap: 8,
+                                                marginBottom: 10,
+                                            }}
+                                        >
+                                            <div
+                                                style={{
+                                                    display: "flex",
+                                                    alignItems: "center",
+                                                    gap: 8,
+                                                    color: T.warn,
+                                                    fontWeight: 700,
+                                                    fontSize: 13,
+                                                }}
+                                            >
+                                                <AlertTriangle size={16} />
+                                                May unsettled damage ang guest
+                                                na ito
+                                            </div>
+                                            {unpaidDamageTotal > 0 && (
+                                                <span
+                                                    style={{
+                                                        fontWeight: 700,
+                                                        color: T.warn,
+                                                        fontSize: 13,
+                                                    }}
+                                                >
+                                                    {formatPeso(
+                                                        unpaidDamageTotal,
+                                                    )}
+                                                </span>
+                                            )}
+                                        </div>
+
+                                        <div
+                                            style={{
+                                                display: "flex",
+                                                flexDirection: "column",
+                                                gap: 8,
+                                            }}
+                                        >
+                                            {guestIncidents.map((inc) => (
+                                                <div
+                                                    key={inc.id}
+                                                    style={{
+                                                        background: T.white,
+                                                        border: `1px solid ${T.warnBorder}`,
+                                                        borderRadius: 8,
+                                                        padding: "10px 12px",
+                                                        fontSize: 12,
+                                                    }}
+                                                >
+                                                    <div
+                                                        style={{
+                                                            display: "flex",
+                                                            justifyContent:
+                                                                "space-between",
+                                                            fontWeight: 600,
+                                                            color: T.ink,
+                                                        }}
+                                                    >
+                                                        <span>
+                                                            Room{" "}
+                                                            {inc.room
+                                                                ?.room_number ??
+                                                                "—"}
+                                                            {inc.booking
+                                                                ?.booking_reference &&
+                                                                ` · ${inc.booking.booking_reference}`}
+                                                        </span>
+                                                        <span>
+                                                            {inc.damage_cost !==
+                                                                null &&
+                                                            inc.damage_cost !==
+                                                                undefined
+                                                                ? formatPeso(
+                                                                      Number(
+                                                                          inc.damage_cost,
+                                                                      ),
+                                                                  )
+                                                                : "Cost not set yet"}
+                                                        </span>
+                                                    </div>
+                                                    {inc.note && (
+                                                        <div
+                                                            style={{
+                                                                marginTop: 4,
+                                                                color: T.inkSoft,
+                                                                fontStyle:
+                                                                    "italic",
+                                                            }}
+                                                        >
+                                                            "{inc.note}"
+                                                        </div>
+                                                    )}
+                                                    {inc.reported_at && (
+                                                        <div
+                                                            style={{
+                                                                marginTop: 4,
+                                                                color: T.muted,
+                                                                fontSize: 11,
+                                                            }}
+                                                        >
+                                                            Reported{" "}
+                                                            {dayjs(
+                                                                inc.reported_at,
+                                                            ).format(
+                                                                "MMM DD, YYYY h:mm A",
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
 
                                 {/* ── Add Room ── */}
                                 {selectedGuest && (

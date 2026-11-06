@@ -12,6 +12,7 @@ class Notification extends Model
         'title',
         'message',
         'booking_id',
+        'room_incident_id',
         'is_read',
     ];
 

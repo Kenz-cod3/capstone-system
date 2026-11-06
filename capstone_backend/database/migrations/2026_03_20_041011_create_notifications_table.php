@@ -17,6 +17,7 @@ return new class extends Migration
             $table->string('title');
             $table->text('message');
             $table->unsignedBigInteger('booking_id')->nullable()->index();
+            $table->unsignedBigInteger('room_incident_id')->nullable()->index();
             $table->boolean('is_read')->default(false);
             $table->timestamps();
         });

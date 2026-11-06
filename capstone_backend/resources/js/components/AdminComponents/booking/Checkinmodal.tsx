@@ -29,6 +29,8 @@ export interface CheckInTarget {
     scheduledCheckInDate: string;
     stayType?: "overnight" | "short_stay";
     earlyCheckInFee?: number;
+    basePrice?: number; // regular room rate
+    earlyCheckInCutoffTime?: string; // "09:00" or "09:00:00"
     standardCheckInTime?: string; // "14:00" or "14:00:00"
 }
 
@@ -77,7 +79,20 @@ export default function CheckInModal({
     const isEarly = !isShortStay && (isEarlyByDate || isEarlyByTime);
     const daysEarly = isEarlyByDate ? scheduled.diff(today, "day") : 0;
 
-    const fee = isEarly ? Number(target.earlyCheckInFee ?? 0) : 0;
+    // Before the cutoff -> regular room rate. At/after cutoff -> flat early fee.
+    const cutoffTime = (target.earlyCheckInCutoffTime ?? "09:00").slice(0, 5);
+    const [ch = 9, cm = 0] = cutoffTime.split(":").map(Number);
+    const beforeCutoff =
+        isEarlyByDate || now.isBefore(today.hour(ch).minute(cm));
+    const cutoffLabel = dayjs(`2000-01-01 ${cutoffTime}`).format("h:mm A");
+
+    const fee = isEarly
+        ? Number(
+              beforeCutoff
+                  ? (target.basePrice ?? 0)
+                  : (target.earlyCheckInFee ?? 0),
+          )
+        : 0;
     const needsFeeConfirm = fee > 0;
     const feeLabel = `₱${fee.toLocaleString(undefined, {
         minimumFractionDigits: 2,
@@ -302,7 +317,9 @@ export default function CheckInModal({
                         {needsFeeConfirm ? (
                             <>
                                 {" "}
-                                An early check-in fee of{" "}
+                                {beforeCutoff
+                                    ? `Checking in before ${cutoffLabel} is charged the regular room rate of`
+                                    : "An early check-in fee of"}{" "}
                                 <strong>{feeLabel}</strong> will be added to the
                                 total.
                             </>

@@ -77,6 +77,24 @@ class PayMongoController extends Controller
             ], 400);
         }
 
+        // Online booking payment: huwag gumawa ng QR kung bayad na ang booking
+        if (! $isFeePayment && ! $walkInPayment) {
+            $alreadyPaid = (float) BookingPayment::where('booking_id', $booking->id)
+                ->where('payment_status', 'paid')
+                ->sum('amount');
+
+            $due = (float) $booking->total_price - $alreadyPaid;
+
+            if ($due <= 0) {
+                return response()->json([
+                    'message' => 'This booking is already paid.'
+                ], 409);
+            }
+
+            // Server ang magdidikta ng halaga, hindi ang client
+            $validated['amount'] = $due;
+        }
+
         // Add-on fee: don't generate a QR for stock that no longer exists.
         // (The stock itself is only deducted later by POST /booking-addons.)
         if (($validated['fee_type'] ?? null) === 'addon' && ! empty($validated['add_on_id'])) {
@@ -568,6 +586,41 @@ class PayMongoController extends Controller
                 ->where('payment_status', 'pending')
                 ->latest('id')
                 ->first();
+
+            // DUPLICATE GUARD: bayad na ang booking pero may bagong bayad pa
+            if (! $payment && ! $isWalkInQr) {
+                $alreadyPaid = (float) BookingPayment::where('booking_id', $booking->id)
+                    ->where('payment_status', 'paid')
+                    ->sum('amount');
+
+                if ($alreadyPaid >= (float) $booking->total_price) {
+                    Log::warning('DUPLICATE PAYMENT: booking already fully paid. REFUND MANUALLY.', [
+                        'booking_id'        => $booking->id,
+                        'payment_reference' => $paymentReference,
+                        'amount'            => $paidAmountCentavos / 100,
+                    ]);
+
+                    $admins = User::whereIn('role', ['admin', 'staff'])->get();
+
+                    foreach ($admins as $user) {
+                        $n = Notification::create([
+                            'user_id'    => $user->id,
+                            'booking_id' => $booking->id,
+                            'title'      => 'Duplicate Payment',
+                            'message'    => 'Booking ' . $booking->booking_reference .
+                                ' received a duplicate payment (' . $paymentReference .
+                                '). Please refund manually.',
+                            'is_read'    => false,
+                        ]);
+
+                        broadcast(new NotificationCreated($n));
+                    }
+
+                    // Naka-log na ito sa payment_logs (firstOrCreate sa taas),
+                    // pero hindi na gagawa ng booking_payments row.
+                    return response()->json(['message' => 'Duplicate payment flagged.'], 200);
+                }
+            }
 
             // Walk-in QR must never create a fallback row.
             if ($isWalkInQr && ! $payment) {

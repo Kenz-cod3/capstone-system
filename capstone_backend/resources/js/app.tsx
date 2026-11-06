@@ -37,6 +37,7 @@ import WalkInGuest from "./pages/admin/management/WalkInGuests";
 import Staff from "./pages/admin/management/Staff";
 import HouseKeeper from "./pages/admin/management/HouseKeeper";
 import Reports from "./pages/admin/analytics/Reports";
+import AdminRemittances from "./pages/admin/management/Remittances";
 
 import AdminMenu from "./pages/admin/restaurant/Menu";
 import AdminOrders from "./pages/admin/restaurant/OrdersReport";
@@ -55,6 +56,7 @@ import BookingExtend from "./pages/staff/BookingExtend";
 import StaffDashboard from "./pages/staff/StaffDashboard";
 import Cash from "./pages/staff/Cash";
 import HandledSummary from "./pages/staff/Handledsummary";
+import Remittance from "./pages/staff/Remittance";
 
 // CASHIER
 import CashierLayout from "./layouts/CashierLayout";
@@ -224,6 +226,10 @@ export default function App() {
                             />
                             <Route path="/reports" element={<Reports />} />
                             <Route
+                                path="/remittances"
+                                element={<AdminRemittances />}
+                            />
+                            <Route
                                 path="/panorama"
                                 element={<PanoramaViewer />}
                             />
@@ -291,6 +297,10 @@ export default function App() {
                             <Route
                                 path="/handled-summary"
                                 element={<HandledSummary />}
+                            />
+                            <Route
+                                path="/remittance"
+                                element={<Remittance />}
                             />
 
                             <Route

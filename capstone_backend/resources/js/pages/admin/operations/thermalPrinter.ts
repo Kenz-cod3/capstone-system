@@ -442,7 +442,7 @@ export async function printReceipt(receipts: any[]) {
 // ============================================================
 
 export interface FeeReceiptPrintData {
-    feeType: "early_checkin" | "late_checkout" | "extension" | "addon";
+    feeType: "early_checkin" | "late_checkout" | "extension" | "addon" | "room";
     amount: number;
     paymentMethod: "cash" | "qrph";
     reference?: string;
@@ -465,6 +465,7 @@ const FEE_ITEM_LABELS: Record<FeeReceiptPrintData["feeType"], string> = {
     late_checkout: "Late Check-out Fee",
     extension: "Stay Extension Fee",
     addon: "Add-on Charge",
+    room: "Room Charge",
 };
 
 export function buildFeeReceipt(receipt: FeeReceiptPrintData): Uint8Array {

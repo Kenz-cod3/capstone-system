@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
     Home,
@@ -208,8 +208,10 @@ export default function GuestPayment() {
     // Test-mode simulation link (only populated by PayMongo in test mode)
     const [testUrl, setTestUrl] = useState<string | null>(null);
 
-    // Bumping this regenerates the QR (used by the "Generate new QR" button).
     const [qrAttempt, setQrAttempt] = useState(0);
+
+    // Para isang QR lang ang magawa kada attempt (kahit StrictMode / re-render)
+    const qrRequestedFor = useRef<string | null>(null);
 
     // Booking reference fetched once payment is confirmed, for the success screen.
     const [confirmedBookingRef, setConfirmedBookingRef] = useState<
@@ -258,36 +260,33 @@ export default function GuestPayment() {
     useEffect(() => {
         if (!bookingId || !total) return;
 
-        let cancelled = false;
+        // Isang request lang kada booking + attempt
+        const key = `${bookingId}-${qrAttempt}`;
+        if (qrRequestedFor.current === key) return;
+        qrRequestedFor.current = key;
 
         const createQr = async () => {
             setStatus("loading_qr");
             setStatusError(null);
             try {
                 const res = await createQrPayment(bookingId, total);
-                if (cancelled) return;
                 setQrImageUrl(res.data.qr_image_url);
                 setPaymentIntentId(res.data.payment_intent_id);
                 setClientKey(res.data.client_key);
                 setTestUrl(res.data.test_url || null);
                 setSecondsLeft(PAYMENT_WINDOW_SECONDS);
                 setStatus("waiting");
-            } catch (err) {
+            } catch (err: any) {
                 console.log("CREATE QR PAYMENT ERROR:", err);
-                if (!cancelled) {
-                    setStatusError(
+                setStatusError(
+                    err?.response?.data?.message ||
                         "Failed to generate QR code. Please try again.",
-                    );
-                    setStatus("error");
-                }
+                );
+                setStatus("error");
             }
         };
 
         createQr();
-
-        return () => {
-            cancelled = true;
-        };
     }, [bookingId, total, qrAttempt]);
 
     // Countdown timer for the payment window.

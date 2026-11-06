@@ -26,6 +26,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
     require __DIR__ . '/api/shift.php';
     require __DIR__ . '/api/cash.php';
+    require __DIR__ . '/api/remittances.php';
 
     require __DIR__ . '/api/housekeeper.php';
 

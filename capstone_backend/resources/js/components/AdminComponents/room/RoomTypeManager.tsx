@@ -55,6 +55,7 @@ interface RoomType {
     short_stay_hours: number;
     overnight_checkout_time: string;
     standard_checkin_time: string;
+    early_checkin_cutoff_time: string;
     early_checkin_fee: number;
     late_checkout_fee: number;
     extension_fee: number;
@@ -69,6 +70,7 @@ interface RoomTypePayload {
     short_stay_hours: number;
     overnight_checkout_time: string;
     standard_checkin_time: string;
+    early_checkin_cutoff_time: string;
     early_checkin_fee: number;
     late_checkout_fee: number;
     extension_fee: number;
@@ -102,6 +104,7 @@ interface FormValues {
     short_stay_hours?: number | string;
     overnight_checkout_time?: string;
     standard_checkin_time?: string;
+    early_checkin_cutoff_time?: string;
     early_checkin_fee?: number | string;
     late_checkout_fee?: number | string;
     extension_fee?: number | string;
@@ -117,8 +120,8 @@ const TABLE_COLUMNS = [
     { key: "short_stay_price", label: "Short Stay" },
     { key: "standard_checkin_time", label: "Check-in", center: true },
     { key: "overnight_checkout_time", label: "Checkout", center: true },
-    { key: "early_checkin_fee", label: "Early Check-in Fee" },
-    { key: "late_checkout_fee", label: "Late Checkout Fee" },
+    { key: "early_checkin_fee", label: "Early Check-in Fee (after cutoff)" },
+    { key: "late_checkout_fee", label: "Late Checkout Fee (after 1hr)" },
     { key: "extension_fee", label: "Extension Fee / hr" },
     { key: "actions", label: "Actions", noSort: true, center: true },
 ];
@@ -282,6 +285,7 @@ export default function RoomTypeManager({
         reset({
             short_stay_hours: 3,
             standard_checkin_time: "14:00",
+            early_checkin_cutoff_time: "09:00",
             overnight_checkout_time: "11:00",
             early_checkin_fee: 0,
             late_checkout_fee: 0,
@@ -303,6 +307,8 @@ export default function RoomTypeManager({
                 rt.overnight_checkout_time?.slice(0, 5) ?? "11:00",
             standard_checkin_time:
                 rt.standard_checkin_time?.slice(0, 5) ?? "14:00",
+            early_checkin_cutoff_time:
+                rt.early_checkin_cutoff_time?.slice(0, 5) ?? "09:00",
             early_checkin_fee: rt.early_checkin_fee ?? 0,
             late_checkout_fee: rt.late_checkout_fee ?? 0,
             extension_fee: rt.extension_fee ?? 0,
@@ -332,6 +338,8 @@ export default function RoomTypeManager({
             short_stay_hours: Number(values.short_stay_hours) || 3,
             overnight_checkout_time: values.overnight_checkout_time || "11:00",
             standard_checkin_time: values.standard_checkin_time || "14:00",
+            early_checkin_cutoff_time:
+                values.early_checkin_cutoff_time || "09:00",
             early_checkin_fee: Number(values.early_checkin_fee) || 0,
             late_checkout_fee: Number(values.late_checkout_fee) || 0,
             extension_fee: Number(values.extension_fee) || 0,
@@ -783,6 +791,16 @@ export default function RoomTypeManager({
                                                                         <>
                                                                             ₱
                                                                             {rt.early_checkin_fee.toLocaleString()}
+                                                                            {formatTime12h(
+                                                                                rt.early_checkin_cutoff_time,
+                                                                            ) && (
+                                                                                <span className="ml-1 text-xs text-slate-400">
+                                                                                    /{" "}
+                                                                                    {formatTime12h(
+                                                                                        rt.early_checkin_cutoff_time,
+                                                                                    )}
+                                                                                </span>
+                                                                            )}
                                                                         </>
                                                                     ) : (
                                                                         <span className="text-slate-300">
@@ -1229,6 +1247,28 @@ export default function RoomTypeManager({
                                 {errors.overnight_checkout_time && (
                                     <p className="text-xs text-red-500">
                                         {errors.overnight_checkout_time.message}
+                                    </p>
+                                )}
+                            </div>
+
+                            {/* Early Check-in Cutoff Time */}
+                            <div className="space-y-1">
+                                <label className="text-xs font-semibold text-slate-700">
+                                    Fee Starts At (earlier = regular rate)
+                                </label>
+                                <input
+                                    type="time"
+                                    {...register("early_checkin_cutoff_time", {
+                                        required: "Required",
+                                    })}
+                                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-green-500 focus:outline-none focus:ring-1 focus:ring-green-500/30 transition-none"
+                                />
+                                {errors.early_checkin_cutoff_time && (
+                                    <p className="text-xs text-red-500">
+                                        {
+                                            errors.early_checkin_cutoff_time
+                                                .message
+                                        }
                                     </p>
                                 )}
                             </div>

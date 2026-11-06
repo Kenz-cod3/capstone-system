@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
     Home,
@@ -92,6 +92,12 @@ interface PaymentData {
     amount?: number;
 }
 
+interface HistoryData {
+    id: number;
+    new_status?: string;
+    changed_at?: string;
+}
+
 interface BookingData {
     id: number;
     booking_reference: string;
@@ -101,6 +107,7 @@ interface BookingData {
     walk_in_guest?: GuestUser | null;
     booked_rooms?: BookedRoomData[];
     payments?: PaymentData[];
+    histories?: HistoryData[];
 }
 
 const STATUS_CONFIG: Record<
@@ -113,10 +120,10 @@ const STATUS_CONFIG: Record<
         dot: "bg-amber-500",
         label: "Pending",
     },
-    confirmed: {
-        bg: "bg-blue-50",
-        text: "text-blue-700",
-        dot: "bg-blue-500",
+       confirmed: {
+        bg: "bg-green-50",
+        text: "text-green-700",
+        dot: "bg-green-500",
         label: "Confirmed",
     },
     checked_in: {
@@ -142,6 +149,18 @@ const STATUS_CONFIG: Record<
         text: "text-purple-700",
         dot: "bg-purple-500",
         label: "Refunded",
+    },
+    awaiting_payment: {
+        bg: "bg-gray-100",
+        text: "text-gray-700",
+        dot: "bg-gray-400",
+        label: "Awaiting Payment",
+    },
+    awaiting_confirmation: {
+        bg: "bg-amber-50",
+        text: "text-amber-700",
+        dot: "bg-amber-500",
+        label: "Awaiting Confirmation",
     },
 };
 
@@ -192,6 +211,23 @@ const formatDateTime = (dateStr?: string) => {
 
 const NOOP = () => {};
 
+const CONFIRM_WITHIN_MINUTES = 15; // palitan base sa realistic na response ng staff
+
+const formatAgo = (ms: number) => {
+    const mins = Math.floor(Math.max(0, ms) / 60000);
+    if (mins < 1) return "just now";
+    if (mins < 60) return `${mins} min ago`;
+    const h = Math.floor(mins / 60);
+    return `${h}h ${mins % 60}m ago`;
+};
+
+const formatDuration = (ms: number) => {
+    const mins = Math.max(1, Math.round(ms / 60000));
+    if (mins < 60) return `${mins} minute${mins > 1 ? "s" : ""}`;
+    const h = Math.floor(mins / 60);
+    return `${h}h ${mins % 60}m`;
+};
+
 export default function GuestBookingDetails() {
     const { id } = useParams<{ id: string }>();
     const navigate = useNavigate();
@@ -202,21 +238,45 @@ export default function GuestBookingDetails() {
     const [activeImage, setActiveImage] = useState(0);
     const [copied, setCopied] = useState(false);
 
-    useEffect(() => {
-        const fetchBooking = async () => {
+    const [now, setNow] = useState(Date.now());
+
+    const fetchBooking = useCallback(
+        async (silent = false) => {
             try {
-                setLoading(true);
+                if (!silent) setLoading(true);
                 const res = await api.get(`/bookings/${id}`);
                 setBooking(res.data);
             } catch (err) {
                 console.log("BOOKING DETAILS ERROR:", err);
-                setError("Failed to load booking details.");
+                if (!silent) setError("Failed to load booking details.");
             } finally {
-                setLoading(false);
+                if (!silent) setLoading(false);
             }
-        };
+        },
+        [id],
+    );
+
+    useEffect(() => {
         if (id) fetchBooking();
-    }, [id]);
+    }, [id, fetchBooking]);
+
+    // update ng "Paid X ago" bawat 30s
+    useEffect(() => {
+        const t = setInterval(() => setNow(Date.now()), 30000);
+        return () => clearInterval(t);
+    }, []);
+
+    const _room = booking?.booked_rooms?.[0];
+    const _paid = booking?.payments?.some((p) => p.payment_status === "paid");
+    const isWaiting =
+        (_room?.status || "").toLowerCase() === "pending" && !!_paid;
+
+    // auto-refresh bawat 10s habang naghihintay ng confirmation
+    useEffect(() => {
+        if (!isWaiting) return;
+        const t = setInterval(() => fetchBooking(true), 10000);
+        return () => clearInterval(t);
+    }, [isWaiting, fetchBooking]);
 
     if (loading) {
         return (
@@ -232,9 +292,7 @@ export default function GuestBookingDetails() {
     if (error || !booking) {
         return (
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 text-center">
-                <p className="text-gray-500">
-                    {error || "Booking not found."}
-                </p>
+                <p className="text-gray-500">{error || "Booking not found."}</p>
                 <Link
                     to="/guest/bookings"
                     className="inline-block mt-4 px-6 py-2.5 bg-[#c9a96e] text-[#0d2e1f] rounded-full font-medium hover:bg-[#d9bb84] transition-colors"
@@ -248,18 +306,46 @@ export default function GuestBookingDetails() {
     const bookedRoom = booking.booked_rooms?.[0];
     const room = bookedRoom?.room;
     const roomType = room?.room_type;
-    const payment = booking.payments?.[0];
+    // Kunin ang PAID payment, hindi basta unang row
+    const payment =
+        booking.payments?.find((p) => p.payment_status === "paid") ??
+        booking.payments?.[0];
+    const isPaid = payment?.payment_status === "paid";
     const guest = booking.user || booking.walk_in_guest;
 
-    const status = (bookedRoom?.status || "pending")
+    const rawStatus = (bookedRoom?.status || "pending")
         .toLowerCase()
         .replace("-", "_");
+
+    const status =
+        rawStatus === "pending"
+            ? isPaid
+                ? "awaiting_confirmation"
+                : "awaiting_payment"
+            : rawStatus;
+
     const statusCfg = STATUS_CONFIG[status] ?? {
         bg: "bg-gray-100",
         text: "text-gray-700",
         dot: "bg-gray-400",
         label: status,
     };
+
+    const paidAt = payment?.payment_date
+        ? new Date(payment.payment_date).getTime()
+        : null;
+
+    const confirmedAtStr = booking.histories?.find(
+        (h) => h.new_status === "confirmed",
+    )?.changed_at;
+    const confirmedAt = confirmedAtStr
+        ? new Date(confirmedAtStr).getTime()
+        : null;
+
+    const waitedMs = paidAt ? now - paidAt : 0;
+    const overExpected = waitedMs > CONFIRM_WITHIN_MINUTES * 60 * 1000;
+    const confirmDurationMs =
+        paidAt && confirmedAt ? confirmedAt - paidAt : null;
 
     const nights =
         bookedRoom?.check_in_date && bookedRoom?.check_out_date
@@ -376,6 +462,52 @@ export default function GuestBookingDetails() {
                 </button>
             </div>
 
+            {status === "awaiting_confirmation" && (
+                <div className="mb-6 rounded-3xl border border-amber-100 bg-amber-50 p-6 flex items-start gap-3">
+                    <Loader2 className="w-5 h-5 text-amber-600 animate-spin shrink-0 mt-0.5" />
+                    <div>
+                        <p className="font-semibold text-amber-800">
+                            Payment received. Waiting for staff confirmation.
+                        </p>
+                        <p className="text-sm text-amber-700 mt-1">
+                            Our staff will confirm your booking within{" "}
+                            <span className="font-semibold">
+                                {CONFIRM_WITHIN_MINUTES} minutes
+                            </span>
+                            . We'll notify you as soon as it's confirmed.
+                        </p>
+                        <p className="text-xs text-amber-700/80 mt-2">
+                            Paid {formatAgo(waitedMs)}. This page updates
+                            automatically.
+                        </p>
+                        {overExpected && (
+                            <p className="text-xs font-medium text-amber-800 mt-2">
+                                This is taking longer than usual. Please contact
+                                our support team.
+                            </p>
+                        )}
+                    </div>
+                </div>
+            )}
+
+            {status === "awaiting_payment" && (
+                <div className="mb-6 rounded-3xl border border-gray-100 bg-gray-50 p-6">
+                    <p className="text-sm text-gray-600">
+                        We haven't received your payment yet.
+                    </p>
+                </div>
+            )}
+
+            {rawStatus === "confirmed" && confirmDurationMs !== null && (
+                <div className="mb-6 rounded-3xl border border-green-100 bg-green-50 p-6">
+                    <p className="text-sm font-medium text-green-700">
+                        Your booking was confirmed{" "}
+                        {formatDuration(confirmDurationMs)} after payment. See
+                        you soon!
+                    </p>
+                </div>
+            )}
+
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 {/* ── LEFT COLUMN ── */}
                 <div className="lg:col-span-2 flex flex-col gap-6">
@@ -458,9 +590,7 @@ export default function GuestBookingDetails() {
                                                         remainingCount > 0 && (
                                                             <div className="absolute inset-0 bg-black/50 flex items-center justify-center text-white font-semibold text-sm">
                                                                 +
-                                                                {
-                                                                    remainingCount
-                                                                }
+                                                                {remainingCount}
                                                             </div>
                                                         )}
                                                 </button>

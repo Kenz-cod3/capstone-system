@@ -79,8 +79,8 @@ export default function StatCardsGrid({
 
         //---------EXPENSES LOGIC (REVERSED)---->
         if (label === "Total Expenses") {
-            if (val > 0) return "down";   
-            if (val < 0) return "up";   
+            if (val > 0) return "down";
+            if (val < 0) return "up";
             return "neutral";
         }
 
@@ -130,6 +130,14 @@ export default function StatCardsGrid({
         }
     ];
 
+    //---------STAFF: HIDE % CHANGE BADGES---->
+    // Staff totals reset on remit, so week-over-week % no longer matches the value
+    // (and +5.2% / +23 / +8 are hardcoded placeholders anyway).
+    const visibleCards =
+        role === "staff"
+            ? statCards.map((c) => ({ ...c, change: "", trend: "neutral" }))
+            : statCards;
+
     // Gap classes mapping
     const gapClasses = {
         0: "gap-0",
@@ -151,11 +159,11 @@ export default function StatCardsGrid({
             animate="show"
             className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 ${gapClasses[gap as keyof typeof gapClasses] || gapClasses[2]}`}
         >
-            {statCards.map((stat, index) => (
+            {visibleCards.map((stat, index) => (
                 <motion.div key={stat.label ?? index} variants={cardItemVariants}>
                     <StatCard {...stat} rounded={cardRounded} />
                 </motion.div>
             ))}
         </motion.div>
     );
-}
+}   

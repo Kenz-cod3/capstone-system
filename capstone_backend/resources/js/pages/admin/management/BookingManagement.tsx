@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo, useRef } from "react";
+import { createPortal } from "react-dom";
 import {
     useQuery,
     useQueryClient,
@@ -21,6 +22,7 @@ import {
     FilterOutlined,
     HistoryOutlined,
     WarningOutlined,
+    FileTextOutlined,
 } from "@ant-design/icons";
 import {
     Table,
@@ -64,6 +66,9 @@ import AddRoomModal, {
 } from "@/components/AdminComponents/booking/AddRoomModal";
 const { Title, Text } = Typography;
 
+// Dapat pareho ng LATE_CHECKOUT_GRACE_MINUTES sa BookedRoomController
+const LATE_CHECKOUT_GRACE_MINUTES = 60;
+
 const MINT_GREEN = "#10b981";
 const MINT_GREEN_LIGHT = "#d1fae5";
 const MINT_GREEN_BG = "#ecfdf5";
@@ -91,6 +96,7 @@ interface Room {
         late_checkout_fee?: number;
         early_checkin_fee?: number;
         standard_checkin_time?: string;
+        early_checkin_cutoff_time?: string;
         overnight_checkout_time?: string;
         extension_fee?: number;
     };
@@ -383,7 +389,6 @@ function GuestAvatar({
             setStatus("error");
             return;
         }
-        // Kung cached na ang image, loaded na agad
         if (imgRef.current?.complete && imgRef.current.naturalWidth > 0) {
             setStatus("loaded");
         } else {
@@ -391,7 +396,6 @@ function GuestAvatar({
         }
     }, [src]);
 
-    // Walang image (walk-in) o nag-error: initials lang
     if (!src || status === "error") {
         return (
             <Avatar
@@ -490,9 +494,39 @@ export default function Bookings() {
     const [filterPopoverOpen, setFilterPopoverOpen] = useState<boolean>(false);
     const [groupMode, setGroupMode] = useState<"room" | "booking">("room");
 
+    // Row-click action dropdown state
+    const [rowMenuRecord, setRowMenuRecord] = useState<BookingRow | null>(null);
+    const [rowMenuOpen, setRowMenuOpen] = useState<boolean>(false);
+    const [rowMenuPos, setRowMenuPos] = useState<{ x: number; y: number }>({
+        x: 0,
+        y: 0,
+    });
+    const [rowMenuPlacement, setRowMenuPlacement] = useState<
+        "bottomLeft" | "topLeft"
+    >("bottomLeft");
+
+    // highlight the currently opened row
+    const [activeRowKey, setActiveRowKey] = useState<React.Key | null>(null);
+
+    // which row's 3-dot menu is open (only one at a time)
+    const [dotsMenuKey, setDotsMenuKey] = useState<React.Key | null>(null);
+
+    const anchorRef = useRef<HTMLDivElement>(null);
+
+    const getRowKey = (record: BookingRow): React.Key =>
+        groupMode === "booking"
+            ? record.booking_reference || record.booked_room_id
+            : record.booked_room_id;
+
+    const closeAllMenus = () => {
+        setRowMenuOpen(false);
+        setRowMenuRecord(null);
+        setDotsMenuKey(null);
+        setActiveRowKey(null);
+    };
+
     const bookingId = location.state?.bookingId;
 
-    // Read tab from location state when coming back from details
     useEffect(() => {
         const state = location.state as any;
         if (state?.activeTab) {
@@ -501,7 +535,6 @@ export default function Bookings() {
         }
     }, [location.state]);
 
-    // Refs for tab animation
     const tabContainerRef = useRef<HTMLDivElement>(null);
     const activeTabRef = useRef<HTMLButtonElement>(null);
     const [indicatorStyle, setIndicatorStyle] = useState<{
@@ -514,9 +547,32 @@ export default function Bookings() {
         setSearchText("");
         setFilterStatus("all");
         setFilterPaymentStatus("all");
+        closeAllMenus();
     }, [activeTab]);
 
-    // Update indicator position when active tab changes
+    // close the row-click popup when clicking outside of it
+    useEffect(() => {
+        if (!rowMenuOpen) return;
+
+        const handleOutside = (e: MouseEvent) => {
+            const t = e.target as HTMLElement;
+            // ignore clicks inside the popup (and its submenus like Check Out > Room 101)
+            if (
+                t.closest(
+                    ".row-click-dropdown, .ant-dropdown-menu-submenu, .ant-dropdown-menu-submenu-popup",
+                )
+            ) {
+                return;
+            }
+            setRowMenuOpen(false);
+            setRowMenuRecord(null);
+            setActiveRowKey(null);
+        };
+
+        document.addEventListener("mousedown", handleOutside);
+        return () => document.removeEventListener("mousedown", handleOutside);
+    }, [rowMenuOpen]);
+
     useEffect(() => {
         if (activeTabRef.current && tabContainerRef.current) {
             const tabRect = activeTabRef.current.getBoundingClientRect();
@@ -529,7 +585,6 @@ export default function Bookings() {
         }
     }, [activeTab]);
 
-    // Get user role on mount
     useEffect(() => {
         const getUserRole = async () => {
             try {
@@ -547,7 +602,6 @@ export default function Bookings() {
 
     const queryClient = useQueryClient();
 
-    // Get filter options based on active tab
     const getFilterOptions = () => {
         if (activeTab === "active") {
             return {
@@ -578,7 +632,6 @@ export default function Bookings() {
                 ],
             };
         } else {
-            // trash
             return {
                 type: "status" as const,
                 options: [
@@ -589,7 +642,6 @@ export default function Bookings() {
         }
     };
 
-    // Fetch all booked rooms based on active tab
     const bookingQuery = useQuery({
         queryKey: [
             "booked-rooms",
@@ -602,31 +654,18 @@ export default function Bookings() {
         ],
         queryFn: async () => {
             let endpoint = "/booked-rooms";
-
-            if (activeTab === "history") {
-                endpoint = "/booked-rooms/history";
-            }
-
-            if (activeTab === "trash") {
-                endpoint = "/booked-rooms/trash";
-            }
+            if (activeTab === "history") endpoint = "/booked-rooms/history";
+            if (activeTab === "trash") endpoint = "/booked-rooms/trash";
 
             const params = new URLSearchParams({
                 page: currentPage.toString(),
                 per_page: pageSize.toString(),
             });
 
-            if (searchText.trim()) {
-                params.append("search", searchText.trim());
-            }
-
-            if (filterStatus !== "all") {
-                params.append("status", filterStatus);
-            }
-
-            if (activeTab === "history" && filterPaymentStatus !== "all") {
+            if (searchText.trim()) params.append("search", searchText.trim());
+            if (filterStatus !== "all") params.append("status", filterStatus);
+            if (activeTab === "history" && filterPaymentStatus !== "all")
                 params.append("payment_status", filterPaymentStatus);
-            }
 
             const { data } = await api.get<PaginatedResponse>(
                 `${endpoint}?${params.toString()}`,
@@ -655,7 +694,6 @@ export default function Bookings() {
         setCurrentPage(1);
     }, [searchText, activeTab, filterStatus, filterPaymentStatus]);
 
-    // Transform BookedRoom data to BookingRow for table display
     const tableData: BookingRow[] = paginatedData.map((bookedRoom) => {
         const bookingData = bookedRoom.booking;
 
@@ -716,9 +754,6 @@ export default function Bookings() {
         } as BookingRow;
     });
 
-    // Group tableData by booking when in "booking" mode.
-    // Rows that share the same booking_reference get merged into one row,
-    // with the individual rooms kept in `_groupedRooms` for the expand panel.
     const groupedTableData = useMemo(() => {
         if (groupMode === "room") return tableData;
 
@@ -756,7 +791,6 @@ export default function Bookings() {
             });
     }, [tableData, groupMode]);
 
-    // Calculate statistics
     const stats = useMemo(() => {
         const activeBookings = bookings.filter(
             (b) =>
@@ -820,7 +854,6 @@ export default function Bookings() {
         };
     }, [debouncedSearch]);
 
-    // Reusable function for actions with admin override
     const handleActionWithOverride = (
         action: (reason?: string) => Promise<void>,
         actionName: string,
@@ -866,9 +899,6 @@ export default function Bookings() {
             width: 480,
             onOk: async () => {
                 if (reason) {
-                    console.log(
-                        `[ADMIN OVERRIDE] ${actionName} on booking #${bookingId}: ${reason}`,
-                    );
                     try {
                         await api
                             .post(`/bookings/${bookingId}/log-override`, {
@@ -986,9 +1016,6 @@ export default function Bookings() {
         setRoomKeyReturned(true);
     };
 
-    // Records the fee payment first, then runs the status action.
-    // If the action fails after the payment was saved, retrying will NOT
-    // record the payment a second time.
     const openFeePayment = (opts: {
         feeType: FeeType;
         amount: number;
@@ -1026,14 +1053,13 @@ export default function Bookings() {
                         message.error(
                             err?.response?.data?.message || "Payment failed",
                         );
-                        return; // modal stays open
+                        return;
                     }
                 }
 
                 try {
                     await action(p.reason);
 
-                    // Show the receipt only after payment AND action succeeded
                     setReceipt(
                         buildFeeReceipt(
                             request,
@@ -1044,7 +1070,6 @@ export default function Bookings() {
                     );
                     closeFeePayment();
                 } catch {
-                    // the action already showed its own error message
                     message.warning(
                         "Payment was recorded. Confirm again to retry. You won't be charged twice.",
                     );
@@ -1055,14 +1080,7 @@ export default function Bookings() {
         setFeePayment(request);
     };
 
-    // Opens the checkout confirmation modal
     const handleCheckoutAction = (record: BookingRow) => {
-        console.log("Checkout clicked:", {
-            bookingId: record.id,
-            bookedRoomId: record.booked_room_id,
-            roomNumber: record.room?.room_number,
-        });
-
         setCheckoutBookingId(record.id);
         setCheckoutRecord(record);
         setRoomKeyReturned(true);
@@ -1079,7 +1097,14 @@ export default function Bookings() {
     };
 
     const getLateCheckoutFee = (record: BookingRow | null): number => {
-        return Number(record?.room?.room_type?.late_checkout_fee ?? 0);
+        if (!record?.expected_checkout_at) return 0;
+
+        const graceEnds =
+            new Date(record.expected_checkout_at).getTime() +
+            LATE_CHECKOUT_GRACE_MINUTES * 60 * 1000;
+        if (Date.now() <= graceEnds) return 0;
+
+        return Number(record.room?.room_type?.late_checkout_fee ?? 0);
     };
 
     const confirmCheckout = async () => {
@@ -1144,14 +1169,11 @@ export default function Bookings() {
             try {
                 const bookedRoomId = checkoutRecord.booked_room_id;
 
-                const response = await api.put(
-                    `/booked-rooms/${bookedRoomId}`,
-                    {
-                        status: "checked_out",
-                        key_returned: roomKeyReturned,
-                        override_reason: reason,
-                    },
-                );
+                await api.put(`/booked-rooms/${bookedRoomId}`, {
+                    status: "checked_out",
+                    key_returned: roomKeyReturned,
+                    override_reason: reason,
+                });
 
                 message.success("Check Out successful");
 
@@ -1165,7 +1187,6 @@ export default function Bookings() {
                 setRoomKeyReturned(true);
             } catch (error: any) {
                 console.error("Checkout failed:", error);
-                console.error("Server response:", error?.response?.data);
 
                 message.error(
                     error?.response?.data?.message ||
@@ -1182,7 +1203,6 @@ export default function Bookings() {
         );
     };
 
-    // Opens the Add-ons modal for the given room
     const handleAddOns = (record: BookingRow) => {
         setAddOnsTarget({
             bookingId: record.id,
@@ -1193,13 +1213,10 @@ export default function Bookings() {
         setAddOnsModalVisible(true);
     };
 
-    // Always read the latest add-ons from the refetched table data,
-    // so the modal updates live after every add/update/remove.
     const addOnsRow = addOnsTarget
         ? tableData.find((r) => r.booked_room_id === addOnsTarget.bookedRoomId)
         : undefined;
 
-    // Collects payment for an add-on, then runs the API call
     const handleAddOnCharge = (req: {
         amount: number;
         note: string;
@@ -1229,9 +1246,7 @@ export default function Bookings() {
         });
     };
 
-    // Opens the Add Room modal for the booking of the given row
     const handleAddRoom = (record: BookingRow) => {
-        // Rooms of this booking that are visible in the current table
         const existingRoomIds = tableData
             .filter((r) => r.id === record.id)
             .map((r) => r.room?.id)
@@ -1246,7 +1261,6 @@ export default function Bookings() {
         setAddRoomModalVisible(true);
     };
 
-    // Collects payment for a newly added room, then creates it
     const handleAddRoomCharge = (req: {
         amount: number;
         note: string;
@@ -1269,7 +1283,6 @@ export default function Bookings() {
         });
     };
 
-    // Opens the Extend Stay modal for the given booking row
     const handleExtend = (booking: BookingRow) => {
         setExtendTarget({
             bookingId: booking.id,
@@ -1282,7 +1295,6 @@ export default function Bookings() {
         setExtendModalVisible(true);
     };
 
-    // Called by ExtendStayModal when the user confirms the extension
     const confirmExtend = async (payload: {
         hours: number;
         reason?: string;
@@ -1321,11 +1333,10 @@ export default function Bookings() {
         try {
             await submitExtend(payload.hours, payload.reason, 0);
         } catch {
-            // error message already shown in submitExtend
+            // error already shown
         }
     };
 
-    // Sends `amount` so the server charges exactly what was collected
     const submitExtend = async (
         hours: number,
         reason: string | undefined,
@@ -1336,11 +1347,7 @@ export default function Bookings() {
         try {
             const res = await api.post<ExtendResponse>(
                 `/bookings/${extendTarget.bookingId}/extend/${extendTarget.bookedRoomId}`,
-                {
-                    hours,
-                    override_reason: reason,
-                    amount,
-                },
+                { hours, override_reason: reason, amount },
             );
 
             queryClient.setQueryData(
@@ -1377,7 +1384,6 @@ export default function Bookings() {
         }
     };
 
-    // Opens the Check In modal, but only if the room is free of another checked-in guest
     const handleCheckInAction = async (record: BookingRow) => {
         const roomStatus = record.room?.status;
 
@@ -1404,7 +1410,6 @@ export default function Bookings() {
         const hide = message.loading("Checking room availability...", 0);
 
         try {
-            // All currently checked-in rooms (not limited to the visible page)
             const { data } = await api.get<PaginatedResponse>(
                 "/booked-rooms?status=checked_in&per_page=100",
             );
@@ -1477,7 +1482,6 @@ export default function Bookings() {
                 return;
             }
         } catch (error) {
-            // If the check fails, still continue. The backend also blocks a double check-in.
             console.error("Occupancy check failed:", error);
         }
 
@@ -1490,16 +1494,18 @@ export default function Bookings() {
             guestName: getGuestName(record),
             scheduledCheckInDate: record.check_in_date,
             stayType: record.stay_type,
+            basePrice: Number(record.room?.room_type?.base_price ?? 0),
             earlyCheckInFee: Number(
                 record.room?.room_type?.early_checkin_fee ?? 0,
             ),
+            earlyCheckInCutoffTime:
+                record.room?.room_type?.early_checkin_cutoff_time ?? "09:00",
             standardCheckInTime:
                 record.room?.room_type?.standard_checkin_time ?? "14:00",
         });
         setCheckInModalVisible(true);
     };
 
-    // Called by CheckInModal when the user confirms the check-in
     const confirmCheckIn = async (payload: {
         reason?: string;
         fee?: number;
@@ -1523,9 +1529,9 @@ export default function Bookings() {
                 roomType: row?.room?.room_type?.type_name,
                 stayType: target.stayType,
                 bookingReference: row?.booking_reference,
-                checkInDate: new Date().toISOString(), // actual check-in is today
+                checkInDate: new Date().toISOString(),
                 okText: "Confirm Payment & Check In",
-                showReason: false, // reason was already entered in the check-in modal
+                showReason: false,
                 action: () => submitCheckIn(payload.reason),
             });
             return;
@@ -1534,7 +1540,7 @@ export default function Bookings() {
         try {
             await submitCheckIn(payload.reason);
         } catch {
-            // error message already shown in submitCheckIn
+            // error shown
         }
     };
 
@@ -1683,24 +1689,6 @@ export default function Bookings() {
                 },
             );
 
-            const deletedItem = bookings.find((b) => b.id === record.id);
-            if (deletedItem) {
-                queryClient.setQueryData(
-                    [
-                        "booked-rooms",
-                        "trash",
-                        currentPage,
-                        pageSize,
-                        searchText,
-                        filterStatus,
-                        filterPaymentStatus,
-                    ],
-                    (old: BookedRoom[] | undefined) => {
-                        return [deletedItem, ...(old || [])];
-                    },
-                );
-            }
-
             message.success("Booking moved to trash");
             queryClient.invalidateQueries({ queryKey: ["booked-rooms"] });
         };
@@ -1742,29 +1730,6 @@ export default function Bookings() {
                     return old.filter((b) => b.id !== record.id);
                 },
             );
-
-            const restoredItem = bookings.find((b) => b.id === record.id);
-            if (restoredItem) {
-                const cleanRestored = {
-                    ...restoredItem,
-                    deleted_at: undefined,
-                };
-                delete cleanRestored.deleted_at;
-                queryClient.setQueryData(
-                    [
-                        "booked-rooms",
-                        "active",
-                        currentPage,
-                        pageSize,
-                        searchText,
-                        filterStatus,
-                        filterPaymentStatus,
-                    ],
-                    (old: BookedRoom[] | undefined) => {
-                        return [cleanRestored, ...(old || [])];
-                    },
-                );
-            }
 
             message.success("Booking restored successfully");
             queryClient.invalidateQueries({ queryKey: ["booked-rooms"] });
@@ -1826,7 +1791,7 @@ export default function Bookings() {
         });
     };
 
-    const showDetails = (record: BookingRow) => {
+    const goToDetails = (record: BookingRow) => {
         navigate(location.pathname, {
             replace: true,
             state: { activeTab },
@@ -1865,7 +1830,6 @@ export default function Bookings() {
     };
 
     const getCheckInDisplay = (record: BookingRow) => {
-        // Pending: scheduled (expected) date/time
         if (record.status === "pending") {
             return {
                 label: "Expected Check In",
@@ -1876,7 +1840,6 @@ export default function Bookings() {
             };
         }
 
-        // Actual check in already happened
         if (record.check_in_time) {
             return {
                 label: "Check In",
@@ -1885,7 +1848,6 @@ export default function Bookings() {
             };
         }
 
-        // Walk-in: guest is already here, so show the booking time as actual check in
         if (record.booking_type === "walk_in" && record.created_at) {
             return {
                 label: "Check In",
@@ -1894,12 +1856,10 @@ export default function Bookings() {
             };
         }
 
-        // Confirmed, not yet checked in
         return { label: "Check In", date: "-", time: "" };
     };
 
     const getCheckOutDisplay = (record: BookingRow) => {
-        // Pending: scheduled (expected) date/time
         if (record.status === "pending") {
             return {
                 label: "Expected Check Out",
@@ -1910,7 +1870,6 @@ export default function Bookings() {
             };
         }
 
-        // Guest already left
         if (record.check_out_time) {
             return {
                 label: "Check Out",
@@ -1919,7 +1878,6 @@ export default function Bookings() {
             };
         }
 
-        // No actual check out yet (confirmed or checked in)
         return { label: "Check Out", date: "-", time: "" };
     };
 
@@ -1980,8 +1938,6 @@ export default function Bookings() {
         }
     };
 
-    // Fallback for browsers/contexts where navigator.clipboard is
-    // unavailable (e.g. non-HTTPS), using a hidden textarea + execCommand.
     const fallbackCopyToClipboard = (text: string) => {
         try {
             const textArea = document.createElement("textarea");
@@ -2005,8 +1961,26 @@ export default function Bookings() {
         }
     };
 
-    const getActionMenu = (record: BookingRow, type: string): MenuProps => {
+    const getActionMenu = (
+        record: BookingRow,
+        type: string,
+        includeGoToDetails = false,
+    ): MenuProps => {
         const items: MenuProps["items"] = [];
+
+        if (includeGoToDetails) {
+            items.push({
+                key: "go_to_details",
+                label: (
+                    <span>
+                        <FileTextOutlined style={{ marginRight: 8 }} />
+                        Go to Details
+                    </span>
+                ),
+                onClick: () => goToDetails(record),
+            });
+            items.push({ type: "divider" });
+        }
 
         if (type === "active") {
             if (record.status === "pending") {
@@ -2067,9 +2041,6 @@ export default function Bookings() {
                 groupMode === "booking" && (groupedRooms?.length ?? 0) > 1;
 
             if (isGroupedMultiRoom) {
-                // When grouped by booking with multiple rooms, checkout
-                // must target a specific room, so show a submenu listing
-                // only the rooms that are currently checked in.
                 const checkedInRooms = groupedRooms!.filter(
                     (r) => r.status === "checked_in",
                 );
@@ -2113,7 +2084,7 @@ export default function Bookings() {
                     },
                     {
                         key: "addons",
-                        label: "Add-ons", // was "Manage Add-ons"
+                        label: "Add-ons",
                         onClick: () => handleAddOns(record),
                     },
                     {
@@ -2177,7 +2148,6 @@ export default function Bookings() {
                             });
                             return;
                         }
-
                         handleRestore(record);
                     },
                 },
@@ -2196,7 +2166,6 @@ export default function Bookings() {
                             });
                             return;
                         }
-
                         handleForceDelete(record);
                     },
                 },
@@ -2206,7 +2175,6 @@ export default function Bookings() {
         return { items };
     };
 
-    // Updated columns with copy icon on reference
     const columns = [
         {
             title: (
@@ -2708,24 +2676,48 @@ export default function Bookings() {
             key: "action",
             width: "6%",
             align: "center" as const,
-            render: (_: any, record: BookingRow) => (
-                <div onClick={(e) => e.stopPropagation()}>
-                    <Dropdown
-                        menu={getActionMenu(record, activeTab)}
-                        trigger={["click"]}
-                    >
-                        <Button
-                            type="text"
-                            icon={<MoreOutlined />}
-                            size="small"
-                            style={{ fontSize: "14px" }}
-                        />
-                    </Dropdown>
-                </div>
-            ),
+            render: (_: any, record: BookingRow) => {
+                const key = getRowKey(record);
+                return (
+                    <div onClick={(e) => e.stopPropagation()}>
+                        <Dropdown
+                            menu={getActionMenu(record, activeTab, true)}
+                            trigger={["click"]}
+                            open={dotsMenuKey === key}
+                            onOpenChange={(open) => {
+                                if (open) {
+                                    // close the row-click popup first
+                                    setRowMenuOpen(false);
+                                    setRowMenuRecord(null);
+                                    setDotsMenuKey(key);
+                                    setActiveRowKey(key);
+                                } else {
+                                    setDotsMenuKey((cur) =>
+                                        cur === key ? null : cur,
+                                    );
+                                    setActiveRowKey((cur) =>
+                                        cur === key ? null : cur,
+                                    );
+                                }
+                            }}
+                        >
+                            <Button
+                                type="text"
+                                icon={<MoreOutlined />}
+                                size="small"
+                                style={{ fontSize: "14px" }}
+                            />
+                        </Dropdown>
+                    </div>
+                );
+            },
         },
     ];
 
+    // ----------------------------------------------------------------
+    // Row click -> action dropdown aligned at cursor + row highlight
+    // Double click -> go straight to details
+    // ----------------------------------------------------------------
     const rowProps = (record: BookingRow) => {
         const bookedRoom = record.booked_rooms?.find(
             (br) => br.id === record.booked_room_id,
@@ -2733,7 +2725,34 @@ export default function Bookings() {
         const overdueDays = getOverdueDays(bookedRoom);
 
         return {
-            onClick: () => showDetails(record),
+            onClick: (e: React.MouseEvent) => {
+                const target = e.target as HTMLElement;
+                if (
+                    target.closest("button") ||
+                    target.closest("a") ||
+                    target.closest(".ant-dropdown-trigger") ||
+                    target.closest(".anticon-copy")
+                ) {
+                    return;
+                }
+
+                // close any open 3-dot menu before opening the row popup
+                setDotsMenuKey(null);
+
+                const opensUpward = e.clientY > window.innerHeight * 0.6;
+                setRowMenuPlacement(opensUpward ? "topLeft" : "bottomLeft");
+
+                setRowMenuRecord(record);
+                setRowMenuPos({ x: e.clientX, y: e.clientY });
+                setRowMenuOpen(true);
+
+                // Highlight the clicked row (use the rowKey value)
+                setActiveRowKey(getRowKey(record));
+            },
+            onDoubleClick: () => {
+                closeAllMenus();
+                goToDetails(record);
+            },
             className:
                 overdueDays >= 3
                     ? "critical-overdue-row"
@@ -2742,6 +2761,10 @@ export default function Bookings() {
                       : "clickable-row",
         };
     };
+
+    // Row class name: adds the highlight when this row is the active one
+    const getRowClassName = (record: BookingRow): string =>
+        activeRowKey === getRowKey(record) ? "row-active-highlight" : "";
 
     const renderTable = () => (
         <Table<BookingRow>
@@ -2753,6 +2776,7 @@ export default function Bookings() {
                     ? record.booking_reference || record.booked_room_id
                     : record.booked_room_id
             }
+            rowClassName={getRowClassName}
             loading={bookingQuery.isLoading}
             size="middle"
             bordered={false}
@@ -2881,7 +2905,6 @@ export default function Bookings() {
         );
     };
 
-    // Render statistics cards
     const renderStats = () => (
         <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
             <Col xs={24} sm={12} lg={6}>
@@ -3135,7 +3158,6 @@ export default function Bookings() {
         </Row>
     );
 
-    // Render filter content based on active tab
     const renderFilterContent = () => {
         const filterOptions = getFilterOptions();
 
@@ -3193,7 +3215,6 @@ export default function Bookings() {
             );
         }
 
-        // Type is "status", so options is available
         return (
             <div style={{ minWidth: 150 }}>
                 {filterOptions.options.map((option) => (
@@ -3212,7 +3233,6 @@ export default function Bookings() {
         );
     };
 
-    // Get filter badge count
     const getFilterBadge = () => {
         if (activeTab === "history") {
             if (filterStatus !== "all" && filterPaymentStatus !== "all") {
@@ -3228,10 +3248,8 @@ export default function Bookings() {
         return filterStatus !== "all" ? "1" : null;
     };
 
-    // Resolve the guest name for the checkout modal
     const getCheckoutGuestName = (): string => {
         if (!checkoutRecord) return "-";
-
         return getGuestName(checkoutRecord);
     };
 
@@ -3261,7 +3279,7 @@ export default function Bookings() {
                         .page-transition {
                             animation-duration: 0.28s;
                             animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-                            animation-fill-mode: both;
+                            animation-fill-mode: backwards;
                         }
                         .page-transition.slide-rtl { animation-name: slideInRTL; }
                         .page-transition.slide-ltr { animation-name: slideInLTR; }
@@ -3274,6 +3292,31 @@ export default function Bookings() {
                         .selected-booking-row td:first-child { border-left: 3px solid ${MINT_GREEN} !important; }
                         .warning-overdue-row td:first-child { border-left: 3px solid #faad14 !important; }
                         .critical-overdue-row td:first-child { border-left: 3px solid #ff4d4f !important; }
+
+                        /* Active row highlight while the action menu is open */
+                        .premium-table .ant-table-tbody > tr.row-active-highlight > td {
+                            background: ${MINT_GREEN_BG} !important;
+                            box-shadow:
+                                inset 0 2px 0 ${MINT_GREEN},
+                                inset 0 -2px 0 ${MINT_GREEN} !important;
+                            transition: background 0.15s ease, box-shadow 0.15s ease;
+                        }
+                        .premium-table .ant-table-tbody > tr.row-active-highlight > td:first-child {
+                            box-shadow:
+                                inset 2px 0 0 ${MINT_GREEN},
+                                inset 0 2px 0 ${MINT_GREEN},
+                                inset 0 -2px 0 ${MINT_GREEN} !important;
+                            border-top-left-radius: 6px;
+                            border-bottom-left-radius: 6px;
+                        }
+                        .premium-table .ant-table-tbody > tr.row-active-highlight > td:last-child {
+                            box-shadow:
+                                inset -2px 0 0 ${MINT_GREEN},
+                                inset 0 2px 0 ${MINT_GREEN},
+                                inset 0 -2px 0 ${MINT_GREEN} !important;
+                            border-top-right-radius: 6px;
+                            border-bottom-right-radius: 6px;
+                        }
                         
                         .premium-table .ant-table {
                             background: white;
@@ -3491,6 +3534,14 @@ export default function Bookings() {
                             100% { background-position: -200% 0; }
                         }
 
+                        /* Row-click action dropdown */
+                        .row-click-dropdown .ant-dropdown-menu {
+                            border-radius: 10px !important;
+                            padding: 4px !important;
+                            box-shadow: 0 6px 16px rgba(15, 23, 42, 0.12) !important;
+                            border: 1px solid #e8edf2 !important;
+                        }
+
                         @media (max-width: 768px) {
                             .ant-table { font-size: 10px; }
                             .ant-table-thead > tr > th { font-size: 9px !important; }
@@ -3511,7 +3562,6 @@ export default function Bookings() {
                     `}
             </style>
 
-            {/* Header */}
             <div
                 style={{
                     padding: "16px 0 14px 0",
@@ -3543,7 +3593,6 @@ export default function Bookings() {
                 </div>
             </div>
 
-            {/* shadcn-style Tabs with sliding indicator */}
             <div
                 style={{
                     display: "flex",
@@ -3596,7 +3645,6 @@ export default function Bookings() {
                     </button>
                 </div>
 
-                {/* Right side - Search with gap and Filter on the right with mint green */}
                 <div
                     className="search-filter-wrapper"
                     style={{ display: "flex", alignItems: "center", gap: 10 }}
@@ -3716,7 +3764,6 @@ export default function Bookings() {
                 </div>
             </div>
 
-            {/* Tab Content */}
             <div className="shadcn-tabs-content" style={{ marginTop: 16 }}>
                 {activeTab === "active" && (
                     <>
@@ -3753,7 +3800,41 @@ export default function Bookings() {
                 )}
             </div>
 
-            {/* Checkout Confirmation Modal - same as Booking Details page */}
+            {rowMenuRecord &&
+                createPortal(
+                    <Dropdown
+                        key={`${rowMenuPos.x}-${rowMenuPos.y}`}
+                        open={rowMenuOpen}
+                        onOpenChange={(open) => {
+                            setRowMenuOpen(open);
+                            if (!open) {
+                                setRowMenuRecord(null);
+                                setActiveRowKey(null);
+                            }
+                        }}
+                        trigger={[]}
+                        menu={getActionMenu(rowMenuRecord, activeTab, true)}
+                        placement={rowMenuPlacement}
+                        getPopupContainer={() => document.body}
+                        overlayClassName="row-click-dropdown"
+                        overlayStyle={{ marginTop: 0, marginBottom: 0 }}
+                    >
+                        <div
+                            ref={anchorRef}
+                            style={{
+                                position: "fixed",
+                                left: rowMenuPos.x,
+                                top: rowMenuPos.y,
+                                width: 1,
+                                height: 1,
+                                pointerEvents: "none",
+                                zIndex: 1,
+                            }}
+                        />
+                    </Dropdown>,
+                    document.body,
+                )}
+
             <Modal
                 title="Check Out Guest"
                 open={checkoutModalVisible}
@@ -3809,7 +3890,7 @@ export default function Bookings() {
                         </div>
                     </div>
 
-                    {isCheckoutOverdue(checkoutRecord) && (
+                    {getLateCheckoutFee(checkoutRecord) > 0 && (
                         <Alert
                             type="warning"
                             showIcon

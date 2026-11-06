@@ -26,6 +26,7 @@ import {
     BanknoteArrowDown,
     BookUser,
     Clock,
+    HandCoins,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -128,7 +129,7 @@ const StaffLayout = ({
     const [closingShift, setClosingShift] = useState(false);
 
     const [messages, setMessages] = useState<any[]>([]);
-    const [chatFilter, setChatFilter] = useState<"all" | "guest" | "staff">(
+    const [chatFilter, setChatFilter] = useState<"all" | "guest" | "staff">(    
         "all",
     );
     const [unreadMessages, setUnreadMessages] = useState(0);
@@ -194,6 +195,7 @@ const StaffLayout = ({
         "/walk-in-guests": "Walk-in Guests",
         "/cash": "Cash",
         "/handled-summary": "Handled Summary",
+        "/remittance": "Remittance",
         "/extend-stay": "Extend Booking",
     };
 
@@ -278,6 +280,11 @@ const StaffLayout = ({
                 name: "Handled Summary",
                 path: "/handled-summary",
             });
+            return breadcrumbs;
+        }
+
+        if (pathname === "/remittance") {
+            breadcrumbs.push({ name: "Remittance", path: "/remittance" });
             return breadcrumbs;
         }
 
@@ -787,6 +794,12 @@ const StaffLayout = ({
                     description: "My Bookings & Payments",
                     href: "/handled-summary",
                     icon: BookUser,
+                },
+                {
+                    name: "Remittance",
+                    description: "Hand over shift cash",
+                    href: "/remittance",
+                    icon: HandCoins,
                 },
             ],
         },

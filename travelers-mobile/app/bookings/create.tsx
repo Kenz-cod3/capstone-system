@@ -12,6 +12,10 @@ import {
   Dimensions,
   useWindowDimensions,
   Alert,
+  Animated,
+  Easing,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
 } from "react-native";
 
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -90,17 +94,151 @@ export default function CreateBooking() {
   const { width, height } = useWindowDimensions();
 
   // =======================================================
+  // COLLAPSIBLE HEADER ANIMATION — SMOOTH
+  // =======================================================
+
+  const scrollY = useRef(new Animated.Value(0)).current;
+
+  // Header sizes
+  const HEADER_EXPANDED_HEIGHT = insets.top + 168; // compact expanded (no wasted space)
+  const HEADER_COLLAPSED_HEIGHT = insets.top + 68;
+  const SCROLL_DISTANCE = HEADER_EXPANDED_HEIGHT - HEADER_COLLAPSED_HEIGHT;
+
+  // ✅ Single shared title — physically moves up + shrinks
+  const COMPACT_TITLE_SIZE = 20;
+  const BACK_BUTTON_SIZE = 40;
+  const BACK_BUTTON_TOP = insets.top + 8;
+  const BACK_BUTTON_CENTER_Y = BACK_BUTTON_TOP + BACK_BUTTON_SIZE / 2;
+
+  // Eyebrow constants
+  const EYEBROW_BOX_HEIGHT = 12;
+  const COLLAPSED_BLOCK_GAP = 1;
+
+  // Title box height (lineHeight used on the Text)
+  const titleFontSize = width < 375 ? 32 : width < 414 ? 40 : 48;
+  const titleBoxHeight = titleFontSize * 1.1;
+
+  // Expanded positions
+  const EXPANDED_EYEBROW_TOP = insets.top + 12 + BACK_BUTTON_SIZE + 16;
+  const EXPANDED_TITLE_TOP = EXPANDED_EYEBROW_TOP + 14; // current relationship
+
+  // Fine tune knobs (px)
+  const TITLE_Y_FINE_TUNE = 0;
+  const EYEBROW_Y_FINE_TUNE = 0;
+
+  // Collapsed block geometry — two lines (eyebrow + title) centered on back button
+  const collapsedBlockHeight =
+    EYEBROW_BOX_HEIGHT + COLLAPSED_BLOCK_GAP + COMPACT_TITLE_SIZE * 1.1;
+
+  // Collapsed eyebrow center Y (screen coords)
+  const collapsedEyebrowCenterY =
+    BACK_BUTTON_CENTER_Y -
+    collapsedBlockHeight / 2 +
+    EYEBROW_BOX_HEIGHT / 2 +
+    EYEBROW_Y_FINE_TUNE;
+
+  // Collapsed eyebrow top (screen coords)
+  const collapsedEyebrowTop = collapsedEyebrowCenterY - EYEBROW_BOX_HEIGHT / 2;
+
+  // Collapsed title center Y (screen coords) — sits below eyebrow
+  const collapsedTitleCenterY =
+    BACK_BUTTON_CENTER_Y -
+    collapsedBlockHeight / 2 +
+    EYEBROW_BOX_HEIGHT +
+    COLLAPSED_BLOCK_GAP +
+    (COMPACT_TITLE_SIZE * 1.1) / 2 +
+    TITLE_Y_FINE_TUNE;
+
+  // ✅ Header translateY — native driver compatible
+  const headerTranslateY = scrollY.interpolate({
+    inputRange: [0, SCROLL_DISTANCE],
+    outputRange: [0, -SCROLL_DISTANCE],
+    extrapolate: "clamp",
+  });
+
+  const horizontalPadding = width < 375 ? 16 : 24;
+
+  // ✅ Title scale — shrinks from titleFontSize down to COMPACT_TITLE_SIZE
+  const titleScale = scrollY.interpolate({
+    inputRange: [0, SCROLL_DISTANCE],
+    outputRange: [1, COMPACT_TITLE_SIZE / titleFontSize],
+    extrapolate: "clamp",
+  });
+
+  // ✅ Title translateX — moves right so it sits next to back button when collapsed
+  const titleTranslateX = scrollY.interpolate({
+    inputRange: [0, SCROLL_DISTANCE],
+    outputRange: [0, BACK_BUTTON_SIZE + 12],
+    extrapolate: "clamp",
+  });
+
+  // ✅ Title translateY — counter-animates header so the scaled title's
+  // center lands at collapsedTitleCenterY at full collapse.
+  const collapsedTitleTranslateY =
+    SCROLL_DISTANCE +
+    (collapsedTitleCenterY - titleBoxHeight / 2) -
+    EXPANDED_TITLE_TOP;
+
+  const titleTranslateY = scrollY.interpolate({
+    inputRange: [0, SCROLL_DISTANCE],
+    outputRange: [0, collapsedTitleTranslateY],
+    extrapolate: "clamp",
+  });
+
+  // ✅ Eyebrow translateX — same X as the title so they share a left edge
+  const eyebrowTranslateX = scrollY.interpolate({
+    inputRange: [0, SCROLL_DISTANCE],
+    outputRange: [0, BACK_BUTTON_SIZE + 12],
+    extrapolate: "clamp",
+  });
+
+  // ✅ Eyebrow translateY — counter-animates header so the box top lands
+  // at collapsedEyebrowTop at full collapse.
+  const collapsedEyebrowTranslateY =
+    SCROLL_DISTANCE + (collapsedEyebrowTop - EXPANDED_EYEBROW_TOP);
+
+  const eyebrowTranslateY = scrollY.interpolate({
+    inputRange: [0, SCROLL_DISTANCE],
+    outputRange: [0, collapsedEyebrowTranslateY],
+    extrapolate: "clamp",
+  });
+
+  // ✅ Only the subtitle fades (first 40%)
+  const subtitleOpacity = scrollY.interpolate({
+    inputRange: [0, SCROLL_DISTANCE * 0.4],
+    outputRange: [1, 0],
+    extrapolate: "clamp",
+  });
+
+  // ✅ Price badge pops in last (last 30%)
+  const priceBadgeOpacity = scrollY.interpolate({
+    inputRange: [SCROLL_DISTANCE * 0.7, SCROLL_DISTANCE],
+    outputRange: [0, 1],
+    extrapolate: "clamp",
+  });
+
+  const priceBadgeTranslateY = scrollY.interpolate({
+    inputRange: [SCROLL_DISTANCE * 0.7, SCROLL_DISTANCE],
+    outputRange: [6, 0],
+    extrapolate: "clamp",
+  });
+
+  const priceBadgeScale = scrollY.interpolate({
+    inputRange: [SCROLL_DISTANCE * 0.7, SCROLL_DISTANCE],
+    outputRange: [0.9, 1],
+    extrapolate: "clamp",
+  });
+
+  // =======================================================
   // RESPONSIVE HELPERS
   // =======================================================
 
   const isSmallDevice = width < 375;
   const isMediumDevice = width >= 375 && width < 414;
 
-  const heroHeight = Math.min(480, height * 0.6);
-
-  const titleFontSize = isSmallDevice ? 32 : isMediumDevice ? 40 : 48;
-
-  const horizontalPadding = isSmallDevice ? 16 : 24;
+  // Right limit so text never collides with the price badge
+  const headerTextMaxWidth =
+    width - horizontalPadding * 2 - BACK_BUTTON_SIZE - 12 - 110;
 
   // =======================================================
   // PARSED ROOM
@@ -109,7 +247,6 @@ export default function CreateBooking() {
   const parsedRoom: Room | null = useMemo(() => {
     try {
       if (!room) return null;
-
       return JSON.parse(room as string);
     } catch (error) {
       console.log("Failed to parse room:", error);
@@ -189,6 +326,9 @@ export default function CreateBooking() {
   // =======================================================
 
   const [selectedRooms, setSelectedRooms] = useState<SelectedBookingRoom[]>([]);
+  const [activeHeaderRoomId, setActiveHeaderRoomId] = useState<number | null>(
+    null,
+  );
   const [showAddRoomModal, setShowAddRoomModal] = useState(false);
   const [availableRooms, setAvailableRooms] = useState<Room[]>([]);
   const [loadingRooms, setLoadingRooms] = useState(false);
@@ -441,6 +581,32 @@ export default function CreateBooking() {
   const total = bookingType === "overnight" ? overnightTotal : shortTotal;
 
   // =======================================================
+  // ACTIVE HEADER ROOM — SAVED ROOMS ONLY
+  // =======================================================
+
+  const activeHeaderRoom = selectedRooms.find(
+    (item) => item.id === activeHeaderRoomId,
+  ) ??
+    selectedRooms[selectedRooms.length - 1] ?? {
+      room_number: parsedRoom.room_number,
+      room_type_name: parsedRoom.room_type?.type_name || "Standard",
+      base_price: basePrice,
+      short_stay_price: shortStayPrice,
+      stay_type: bookingType,
+    };
+
+  const headerRoomNumber = activeHeaderRoom.room_number;
+  const headerRoomType = activeHeaderRoom.room_type_name;
+
+  const headerPricePerNight =
+    activeHeaderRoom.stay_type === "overnight"
+      ? activeHeaderRoom.base_price
+      : activeHeaderRoom.short_stay_price;
+
+  const headerPriceLabel =
+    activeHeaderRoom.stay_type === "short" ? "per stay" : "per night";
+
+  // =======================================================
   // FIND SUGGESTED AVAILABLE DATES
   // =======================================================
 
@@ -550,7 +716,6 @@ export default function CreateBooking() {
       const suggestions = findSuggestedDates(ranges, 3);
       setSuggestedDates(suggestions);
 
-      // AUTO-PICK FIRST AVAILABLE RANGE
       if (suggestions.length > 0) {
         setCheckInDate(suggestions[0].checkIn);
 
@@ -773,7 +938,7 @@ export default function CreateBooking() {
   };
 
   // =======================================================
-  // AUTO-PICK AVAILABLE DATES (MANUAL ACTION)
+  // AUTO-PICK AVAILABLE DATES
   // =======================================================
 
   const handleAutoPickAvailableDates = () => {
@@ -789,8 +954,7 @@ export default function CreateBooking() {
 
     const currentIndex = suggestedDates.findIndex(
       (s) =>
-        checkInDate &&
-        dateToNumber(s.checkIn) === dateToNumber(checkInDate),
+        checkInDate && dateToNumber(s.checkIn) === dateToNumber(checkInDate),
     );
 
     const nextIndex =
@@ -887,7 +1051,6 @@ export default function CreateBooking() {
       setAddingRoom(true);
 
       if (!keepEditingRoom) setEditingRoomId(null);
-
       setDraftRoom(roomToConfigure);
       setDraftBookingType("overnight");
       setDraftExpectedCheckInTime("2:00 PM");
@@ -1267,6 +1430,7 @@ export default function CreateBooking() {
       finalExpectedCheckInTime,
       finalExpectedCheckOutTime,
     );
+    setActiveHeaderRoomId(updatedRoom.id);
 
     if (editingRoomId !== null) {
       setBookingType(draftBookingType);
@@ -1343,14 +1507,46 @@ export default function CreateBooking() {
   // MAIN ROOM VALIDATION
   // =======================================================
 
+  // Validate the actual selected rooms first.
+  // Do not validate parsedRoom when another room has replaced it.
+
+  const selectedRoomsAreValid =
+    selectedRooms.length > 0 &&
+    selectedRooms.every((room) => {
+      if (!room.check_in_date || Number(room.subtotal) <= 0) {
+        return false;
+      }
+
+      const checkIn = parseDate(room.check_in_date);
+
+      if (room.stay_type === "short") {
+        return !isNaN(checkIn.getTime());
+      }
+
+      if (!room.check_out_date) return false;
+
+      const checkOut = parseDate(room.check_out_date);
+
+      return (
+        !isNaN(checkIn.getTime()) &&
+        !isNaN(checkOut.getTime()) &&
+        checkOut > checkIn
+      );
+    });
+
+  // Only use the original room validation
+  // when no replacement room has been selected.
+
   const canBook =
-    bookingType === "overnight"
-      ? !!checkInDate &&
-        !!checkOutDate &&
-        checkOutDate > checkInDate &&
-        overnightTotal > 0 &&
-        !hasDateRangeConflict(checkInDate!, checkOutDate!)
-      : !!checkInDate && shortStayPrice > 0 && !isDateBooked(checkInDate!);
+    selectedRooms.length > 0
+      ? selectedRoomsAreValid
+      : bookingType === "overnight"
+        ? !!checkInDate &&
+          !!checkOutDate &&
+          checkOutDate > checkInDate &&
+          overnightTotal > 0 &&
+          !hasDateRangeConflict(checkInDate, checkOutDate)
+        : !!checkInDate && shortStayPrice > 0 && !isDateBooked(checkInDate);
 
   // =======================================================
   // HANDLE BOOKING
@@ -1359,67 +1555,118 @@ export default function CreateBooking() {
   const handleBooking = async () => {
     if (loading) return;
 
-    if (!checkInDate) {
-      Alert.alert("Date Required", "Please select a check-in date.");
-      return;
-    }
+    let finalRooms: SelectedBookingRoom[] = [];
 
-    if (bookingType === "overnight" && !checkOutDate) {
-      Alert.alert(
-        "Dates Required",
-        "Please select check-in and check-out dates.",
+    // =====================================================
+    // MULTIPLE / EDITED ROOM VALIDATION
+    // =====================================================
+
+    if (selectedRooms.length > 0) {
+      const invalidRoom = selectedRooms.find((room) => {
+        if (!room.check_in_date || Number(room.subtotal) <= 0) {
+          return true;
+        }
+
+        const checkIn = parseDate(room.check_in_date);
+
+        if (room.stay_type === "short") {
+          return isNaN(checkIn.getTime());
+        }
+
+        if (!room.check_out_date) return true;
+
+        const checkOut = parseDate(room.check_out_date);
+
+        return (
+          isNaN(checkIn.getTime()) ||
+          isNaN(checkOut.getTime()) ||
+          checkOut <= checkIn
+        );
+      });
+
+      if (invalidRoom) {
+        Alert.alert(
+          "Invalid Room Dates",
+          `Please check the dates for Room ${invalidRoom.room_number}.`,
+        );
+        return;
+      }
+
+      // Use the actual selected rooms, not the original parsedRoom.
+      finalRooms = selectedRooms;
+    } else {
+      // ===================================================
+      // ORIGINAL ROOM VALIDATION
+      // ===================================================
+
+      if (!checkInDate) {
+        Alert.alert("Date Required", "Please select a check-in date.");
+        return;
+      }
+
+      if (bookingType === "overnight" && !checkOutDate) {
+        Alert.alert(
+          "Dates Required",
+          "Please select check-in and check-out dates.",
+        );
+        return;
+      }
+
+      if (
+        bookingType === "overnight" &&
+        checkOutDate &&
+        checkOutDate <= checkInDate
+      ) {
+        Alert.alert("Invalid Dates", "Check-out must be after check-in.");
+        return;
+      }
+
+      if (
+        bookingType === "overnight" &&
+        hasDateRangeConflict(checkInDate, checkOutDate!)
+      ) {
+        Alert.alert(
+          "Room Unavailable",
+          `Room ${parsedRoom.room_number} is already booked for the selected dates.`,
+        );
+
+        await fetchBookedDates();
+        return;
+      }
+
+      if (bookingType === "short" && isDateBooked(checkInDate)) {
+        Alert.alert(
+          "Room Unavailable",
+          `Room ${parsedRoom.room_number} is already booked on this date.`,
+        );
+
+        await fetchBookedDates();
+        return;
+      }
+
+      if (bookingType === "short" && !shortStayPrice) {
+        Alert.alert(
+          "Pricing Unavailable",
+          "Short stay pricing is not available for this room.",
+        );
+        return;
+      }
+
+      const currentRoom = createSelectedRoom(
+        parsedRoom,
+        bookingType,
+        checkInDate,
+        checkOutDate,
+        bookingType === "short" ? expectedCheckInTime : "2:00 PM",
+        bookingType === "short" ? expectedCheckOutTime : "11:00 AM",
       );
-      return;
+
+      finalRooms = [currentRoom];
     }
 
-    if (
-      bookingType === "overnight" &&
-      checkOutDate &&
-      checkOutDate <= checkInDate
-    ) {
-      Alert.alert("Invalid Dates", "Check-out must be after check-in.");
-      return;
-    }
-
-    if (
-      bookingType === "overnight" &&
-      hasDateRangeConflict(checkInDate, checkOutDate!)
-    ) {
-      Alert.alert(
-        "Room Unavailable",
-        `Room ${parsedRoom.room_number} is already booked for the selected dates.`,
-      );
-      await fetchBookedDates();
-      return;
-    }
-
-    if (bookingType === "short" && isDateBooked(checkInDate)) {
-      Alert.alert(
-        "Room Unavailable",
-        `Room ${parsedRoom.room_number} is already booked on this date.`,
-      );
-      await fetchBookedDates();
-      return;
-    }
-
-    if (bookingType === "short" && !shortStayPrice) {
-      Alert.alert(
-        "Pricing Unavailable",
-        "Short stay pricing is not available for this room.",
-      );
-      return;
-    }
-
-    const currentRoom = createSelectedRoom(
-      parsedRoom,
-      bookingType,
-      checkInDate,
-      checkOutDate,
-      bookingType === "short" ? expectedCheckInTime : "2:00 PM",
-      bookingType === "short" ? expectedCheckOutTime : "11:00 AM",
-    );
-
-    const finalRooms = selectedRooms.length > 0 ? selectedRooms : [currentRoom];
+    // =====================================================
+    // FINAL BOOKING
+    // =====================================================
 
     if (finalRooms.length === 0) {
       Alert.alert("Room Required", "Please select at least one room.");
@@ -1427,6 +1674,7 @@ export default function CreateBooking() {
     }
 
     setLoading(true);
+
     try {
       router.push({
         pathname: "/bookings/payment",
@@ -1621,6 +1869,15 @@ export default function CreateBooking() {
   });
 
   // =======================================================
+  // SCROLL HANDLER — NATIVE DRIVER
+  // =======================================================
+
+  const handleScroll = Animated.event(
+    [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+    { useNativeDriver: true },
+  );
+
+  // =======================================================
   // RENDER
   // =======================================================
 
@@ -1628,107 +1885,29 @@ export default function CreateBooking() {
     <View className="flex-1 bg-[#faf8f3]">
       <StatusBar style="light" translucent />
 
-      {/* HEADER */}
-
-      <LinearGradient
-        colors={["#0d2e1f", "#1a4a35"]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={{
-          paddingTop: insets.top + 12,
-          paddingBottom: 28,
-          paddingHorizontal: horizontalPadding,
-          overflow: "hidden",
-        }}
-      >
-        <View
-          style={{
-            position: "absolute",
-            width: 240,
-            height: 240,
-            top: -60,
-            right: -60,
-            borderRadius: 120,
-            borderWidth: 1,
-            borderColor: "rgba(255,255,255,0.05)",
-          }}
-        />
-
-        <View
-          style={{
-            position: "absolute",
-            width: 140,
-            height: 140,
-            top: -10,
-            right: -10,
-            borderRadius: 70,
-            borderWidth: 1,
-            borderColor: "rgba(255,255,255,0.05)",
-          }}
-        />
-
-        <TouchableOpacity
-          onPress={() => router.back()}
-          activeOpacity={0.8}
-          className="w-10 h-10 rounded-full bg-white/10 border border-white/10 justify-center items-center mb-6"
-        >
-          <Ionicons name="chevron-back" size={20} color="#fff" />
-        </TouchableOpacity>
-
-        <Text className="text-[#c9a96e] text-[10px] tracking-[4px] uppercase mb-1">
-          {selectedRooms.length > 1
-            ? "MULTIPLE ROOMS"
-            : parsedRoom.room_type?.type_name}
-        </Text>
-
-        <Text
-          className="text-white mb-1"
-          style={{
-            fontFamily: "Georgia",
-            fontSize: titleFontSize,
-            lineHeight: titleFontSize * 1.15,
-            flexShrink: 1,
-          }}
-          numberOfLines={2}
-          adjustsFontSizeToFit
-          minimumFontScale={0.7}
-        >
-          {selectedRooms.length > 1
-            ? "Reserve your stay"
-            : `Room ${parsedRoom.room_number}`}
-        </Text>
-
-        <Text
-          className="text-white/40 text-sm"
-          style={{
-            fontFamily: "Georgia",
-            fontStyle: "italic",
-            flexShrink: 1,
-          }}
-          numberOfLines={2}
-        >
-          {selectedRooms.length > 1
-            ? "Add rooms one by one with their own stay type"
-            : `${formatPrice(basePrice)} per night`}
-        </Text>
-      </LinearGradient>
-
-      {/* MAIN CONTENT */}
-
-      <ScrollView
+      {/* =====================================================
+          MAIN CONTENT — SCROLLVIEW FILLS ENTIRE SCREEN
+          ===================================================== */}
+      <Animated.ScrollView
         className="flex-1"
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 180 }}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={handleRefresh}
-            tintColor="#1a4a35"
-            colors={["#1a4a35"]}
-          />
-        }
+        contentContainerStyle={{
+          paddingTop: HEADER_EXPANDED_HEIGHT,
+          paddingBottom: 180,
+        }}
+        scrollEventThrottle={16}
+        onScroll={handleScroll}
+        scrollIndicatorInsets={{ top: HEADER_COLLAPSED_HEIGHT }}
+        bounces={false}
+        overScrollMode="never"
       >
-        <View style={{ paddingHorizontal: horizontalPadding, paddingTop: 12 }}>
+        {/* ✅ Added top spacing above Stay Type */}
+        <View
+          style={{
+            paddingHorizontal: horizontalPadding,
+            paddingTop: 20,
+          }}
+        >
           {/* BOOKING TYPE */}
 
           <Text className="text-[#1a4a35]/40 text-[10px] tracking-[3px] uppercase mb-3">
@@ -1778,7 +1957,6 @@ export default function CreateBooking() {
               {bookingType === "short" ? "Stay Date" : "Stay Dates"}
             </Text>
 
-            {/* ✅ AUTO PICK ACTION — HIDDEN FOR SHORT STAY */}
             {bookingType !== "short" && suggestedDates.length > 0 && (
               <TouchableOpacity
                 onPress={handleAutoPickAvailableDates}
@@ -1792,32 +1970,22 @@ export default function CreateBooking() {
             )}
           </View>
 
-          {/* ✅ AUTO PICKED INDICATOR — HIDDEN FOR SHORT STAY */}
-
           {bookingType !== "short" &&
             suggestedDates.length > 0 &&
             checkInDate &&
             dateToNumber(suggestedDates[0].checkIn) ===
               dateToNumber(checkInDate) && (
               <View className="mb-3 flex-row items-center bg-[#e9efeb]/70 border border-[#1a4a35]/10 rounded-xl px-3 py-2">
-                <Ionicons
-                  name="checkmark-circle"
-                  size={14}
-                  color="#1a4a35"
-                />
+                <Ionicons name="checkmark-circle" size={14} color="#1a4a35" />
                 <Text className="text-[#1a4a35]/70 text-[11px] ml-2 flex-1">
                   Auto-picked the next available dates for this room.
                 </Text>
               </View>
             )}
 
-          {/* ✅ AVAILABLE + BLOCKED SECTION — HIDDEN FOR SHORT STAY */}
-
           {bookingType !== "short" &&
             (suggestedDates.length > 1 || bookedRanges.length > 0) && (
               <View className="mb-5">
-                {/* AVAILABLE RANGES */}
-
                 {suggestedDates.length > 1 && (
                   <>
                     <Text className="text-[#1a4a35]/40 text-[10px] tracking-[2px] uppercase mb-2">
@@ -1855,9 +2023,7 @@ export default function CreateBooking() {
                               borderColor: isActive
                                 ? "#1a4a35"
                                 : "rgba(26,74,53,0.15)",
-                              backgroundColor: isActive
-                                ? "#e9efeb"
-                                : "#ffffff",
+                              backgroundColor: isActive ? "#e9efeb" : "#ffffff",
                             }}
                             className="rounded-[20px] px-3 py-3 justify-between"
                           >
@@ -1865,9 +2031,7 @@ export default function CreateBooking() {
                               <Text
                                 className="text-[9px] uppercase tracking-widest"
                                 style={{
-                                  color: isActive
-                                    ? "#1a4a35cc"
-                                    : "#1a4a35aa",
+                                  color: isActive ? "#1a4a35cc" : "#1a4a35aa",
                                 }}
                               >
                                 Available
@@ -1884,9 +2048,7 @@ export default function CreateBooking() {
                                 <Text
                                   className="text-[8px] font-semibold"
                                   style={{
-                                    color: isActive
-                                      ? "#c9a96e"
-                                      : "#1a4a35",
+                                    color: isActive ? "#c9a96e" : "#1a4a35",
                                   }}
                                 >
                                   {range.nights}{" "}
@@ -1899,9 +2061,7 @@ export default function CreateBooking() {
                               <Text
                                 className="text-[9px] uppercase tracking-widest mb-0.5"
                                 style={{
-                                  color: isActive
-                                    ? "#1a4a35cc"
-                                    : "#1a4a35aa",
+                                  color: isActive ? "#1a4a35cc" : "#1a4a35aa",
                                 }}
                               >
                                 Dates
@@ -1929,8 +2089,6 @@ export default function CreateBooking() {
                     </ScrollView>
                   </>
                 )}
-
-                {/* BLOCKED DATES */}
 
                 {bookedRanges.length > 0 && (
                   <>
@@ -1990,8 +2148,6 @@ export default function CreateBooking() {
             )}
 
           <View className="gap-4 mb-8">
-            {/* CHECK-IN */}
-
             <TouchableOpacity
               onPress={() => setShowCheckIn(true)}
               activeOpacity={0.85}
@@ -2052,8 +2208,6 @@ export default function CreateBooking() {
                 </>
               )}
             </TouchableOpacity>
-
-            {/* CHECK-OUT */}
 
             {bookingType === "overnight" && (
               <>
@@ -2383,7 +2537,7 @@ export default function CreateBooking() {
                 className="text-[#1a4a35]/50 text-sm"
                 style={{ flexShrink: 0 }}
               >
-                Short Stay
+                Short-Stay Bookings
               </Text>
 
               <Text
@@ -2410,7 +2564,7 @@ export default function CreateBooking() {
                 className="text-[#1a4a35]/50 text-sm"
                 style={{ flexShrink: 0 }}
               >
-                Overnight
+                Overnight Bookings
               </Text>
 
               <Text
@@ -2454,7 +2608,7 @@ export default function CreateBooking() {
                     className="text-[#1a4a35]/50 text-sm"
                     style={{ flexShrink: 0 }}
                   >
-                    Overnight Stay
+                    Total Nights
                   </Text>
 
                   <Text
@@ -2489,12 +2643,240 @@ export default function CreateBooking() {
             </View>
           </View>
         </View>
-      </ScrollView>
+      </Animated.ScrollView>
+
+      {/* =====================================================
+          ABSOLUTE HEADER OVERLAY — SINGLE MOVING EYEBROW + TITLE
+          ===================================================== */}
+      <Animated.View
+        pointerEvents="box-none"
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          height: HEADER_EXPANDED_HEIGHT,
+          zIndex: 10,
+          elevation: 5,
+          overflow: "hidden",
+          transform: [{ translateY: headerTranslateY }],
+        }}
+      >
+        <LinearGradient
+          colors={["#0d2e1f", "#1a4a35"]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={{
+            flex: 1,
+            paddingHorizontal: horizontalPadding,
+            overflow: "hidden",
+          }}
+        >
+          {/* Decorative circles */}
+          <View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              width: 240,
+              height: 240,
+              top: -60,
+              right: -60,
+              borderRadius: 120,
+              borderWidth: 1,
+              borderColor: "rgba(255,255,255,0.05)",
+            }}
+          />
+          <View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              width: 140,
+              height: 140,
+              top: -10,
+              right: -10,
+              borderRadius: 70,
+              borderWidth: 1,
+              borderColor: "rgba(255,255,255,0.05)",
+            }}
+          />
+
+          {/* ROOM TYPE (eyebrow) — always visible, travels with title */}
+          <Animated.View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              top: EXPANDED_EYEBROW_TOP,
+              left: horizontalPadding,
+              height: EYEBROW_BOX_HEIGHT,
+              maxWidth: headerTextMaxWidth,
+              transform: [
+                { translateX: eyebrowTranslateX },
+                { translateY: eyebrowTranslateY },
+              ],
+            }}
+          >
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              style={{
+                color: "#c9a96e",
+                fontSize: 10,
+                letterSpacing: 3,
+                textTransform: "uppercase",
+              }}
+            >
+              {headerRoomType}
+            </Text>
+          </Animated.View>
+
+          {/* SINGLE shared title — always visible, moves up + shrinks + slides right */}
+          <Animated.View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              top: EXPANDED_TITLE_TOP,
+              left: horizontalPadding,
+              maxWidth: headerTextMaxWidth,
+            }}
+          >
+            <Animated.Text
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              style={{
+                color: "#fff",
+                fontFamily: "Georgia",
+                fontSize: titleFontSize,
+                lineHeight: titleBoxHeight,
+                transformOrigin: "left center",
+                transform: [
+                  { translateX: titleTranslateX },
+                  { translateY: titleTranslateY },
+                  { scale: titleScale },
+                ],
+              }}
+            >
+              {`Room ${headerRoomNumber}`}
+            </Animated.Text>
+          </Animated.View>
+
+          {/* Italic price subtitle — the ONLY text that fades */}
+          <Animated.View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              top: EXPANDED_TITLE_TOP + titleBoxHeight + 2,
+              left: horizontalPadding,
+              right: horizontalPadding,
+              opacity: subtitleOpacity,
+              transform: [
+                {
+                  translateY: scrollY.interpolate({
+                    inputRange: [0, SCROLL_DISTANCE],
+                    outputRange: [0, -10],
+                    extrapolate: "clamp",
+                  }),
+                },
+              ],
+            }}
+          >
+            <Text
+              className="text-white/50 text-sm"
+              style={{
+                fontFamily: "Georgia",
+                fontStyle: "italic",
+              }}
+              numberOfLines={1}
+            >
+              {`${formatPrice(headerPricePerNight)} ${headerPriceLabel}`}
+            </Text>
+          </Animated.View>
+
+          {/* Price badge — lands at compact bar's vertical center when collapsed */}
+          <Animated.View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              top:
+                SCROLL_DISTANCE + BACK_BUTTON_TOP + (BACK_BUTTON_SIZE - 40) / 2,
+              right: horizontalPadding,
+              opacity: priceBadgeOpacity,
+              transform: [
+                { translateY: priceBadgeTranslateY },
+                { scale: priceBadgeScale },
+              ],
+            }}
+          >
+            <View
+              style={{
+                backgroundColor: "rgba(201, 169, 110, 0.14)",
+                borderColor: "rgba(201, 169, 110, 0.42)",
+                borderWidth: 1,
+                borderRadius: 999,
+                paddingHorizontal: 12,
+                paddingVertical: 6,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Text
+                style={{
+                  color: "#e6c98f",
+                  fontSize: 13,
+                  fontFamily: "Georgia",
+                }}
+                numberOfLines={1}
+              >
+                {formatPrice(headerPricePerNight)}
+              </Text>
+
+              <Text
+                style={{
+                  color: "rgba(230, 201, 143, 0.7)",
+                  fontSize: 8,
+                  letterSpacing: 1,
+                  textTransform: "uppercase",
+                  marginTop: 1,
+                }}
+                numberOfLines={1}
+              >
+                {headerPriceLabel}
+              </Text>
+            </View>
+          </Animated.View>
+        </LinearGradient>
+      </Animated.View>
+
+      {/* =====================================================
+          SINGLE FIXED BACK BUTTON — outside translating header
+          ===================================================== */}
+      <TouchableOpacity
+        onPress={() => router.back()}
+        activeOpacity={0.8}
+        style={{
+          position: "absolute",
+          top: BACK_BUTTON_TOP,
+          left: horizontalPadding,
+          width: BACK_BUTTON_SIZE,
+          height: BACK_BUTTON_SIZE,
+          borderRadius: BACK_BUTTON_SIZE / 2,
+          backgroundColor: "rgba(255, 255, 255, 0.10)",
+          borderWidth: 1,
+          borderColor: "rgba(255, 255, 255, 0.12)",
+          alignItems: "center",
+          justifyContent: "center",
+          zIndex: 20,
+          elevation: 0,
+          shadowOpacity: 0,
+          shadowColor: "transparent",
+        }}
+      >
+        <Ionicons name="chevron-back" size={20} color="#fff" />
+      </TouchableOpacity>
 
       {/* BOTTOM CONFIRM BUTTON */}
 
       <View
-        className="absolute bottom-0 left-0 right-0 bg-[#faf8f3] border-t border-[#1a4a35]/08"
+        className="bg-[#faf8f3] border-t border-[#1a4a35]/08"
         style={{
           paddingBottom: insets.bottom + 16,
           paddingTop: 16,

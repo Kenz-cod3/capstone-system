@@ -231,7 +231,7 @@ const styles = `
     border-collapse: collapse;
     font-family: 'DM Sans', sans-serif;
     font-size: 13.5px;
-    min-width: 1200px;
+    min-width: 1650px;
   }
 
   .dr-table thead tr {
@@ -490,6 +490,197 @@ const styles = `
     100% { transform: scale(1); opacity: 1; }
   }
 
+  /* Damage cost edit */
+  .dr-cost-view,
+  .dr-cost-edit {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .dr-cost-input {
+    width: 100px;
+    height: 30px;
+    padding: 0 8px;
+    border-radius: 8px;
+    border: 1px solid #e0ddd6;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 12.5px;
+    outline: none;
+  }
+
+  .dr-cost-input:focus {
+    border-color: #3eb489;
+    box-shadow: 0 0 0 3px rgba(62,180,137,0.1);
+  }
+
+  .dr-btn-cost-save,
+  .dr-btn-cost-edit,
+  .dr-btn-cost-cancel {
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 8px;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.2s ease;
+  }
+
+  .dr-btn-cost-save {
+    border: none;
+    background: #3eb489;
+    color: #fff;
+  }
+
+  .dr-btn-cost-edit {
+    border: 1px solid #e0ddd6;
+    background: #fff;
+    color: #6b6960;
+  }
+
+  .dr-btn-cost-edit:hover {
+    border-color: #3eb489;
+    color: #3eb489;
+  }
+
+  .dr-btn-cost-cancel {
+    border: 1px solid #e0ddd6;
+    background: #fff;
+    color: #8a8878;
+    padding: 0 8px;
+  }
+
+  /* Settle */
+  .dr-unsettled {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .dr-btn-settle {
+    height: 28px;
+    padding: 0 12px;
+    border-radius: 8px;
+    border: 1px solid #b54040;
+    background: #fff;
+    color: #b54040;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.2s ease;
+  }
+
+  .dr-btn-settle:hover:not(:disabled) {
+    background: #b54040;
+    color: #fff;
+  }
+
+  .dr-btn-settle:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /* Notify button + modal */
+  .dr-btn-notify {
+    height: 30px;
+    padding: 0 12px;
+    border-radius: 8px;
+    border: 1px solid #3b5bdb;
+    background: #fff;
+    color: #3b5bdb;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.2s ease;
+  }
+  .dr-btn-notify:hover { background: #3b5bdb; color: #fff; }
+
+  .dr-notify-modal {
+    background: #fff;
+    border-radius: 16px;
+    padding: 24px 28px;
+    width: calc(100% - 48px);
+    max-width: 480px;
+    font-family: 'DM Sans', sans-serif;
+    animation: dr-scale-in 0.25s ease;
+  }
+  .dr-notify-title {
+    font-family: 'Playfair Display', serif;
+    font-size: 18px;
+    margin: 0 0 14px;
+    color: #1a1a18;
+  }
+  .dr-notify-summary {
+    background: #f8f7f4;
+    border-radius: 10px;
+    padding: 12px 14px;
+    font-size: 13px;
+    color: #1a1a18;
+    display: grid;
+    gap: 6px;
+    margin-bottom: 14px;
+  }
+  .dr-notify-summary span {
+    display: inline-block;
+    width: 64px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #8a8878;
+  }
+  .dr-notify-field {
+    display: block;
+    font-size: 12px;
+    font-weight: 600;
+    color: #6b6960;
+    margin-bottom: 12px;
+  }
+  .dr-notify-textarea {
+    display: block;
+    width: 100%;
+    margin-top: 4px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid #e0ddd6;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+    resize: vertical;
+    outline: none;
+  }
+  .dr-notify-textarea:focus {
+    border-color: #3eb489;
+    box-shadow: 0 0 0 3px rgba(62,180,137,0.1);
+  }
+  .dr-notify-warn {
+    background: #fff2e5;
+    color: #c05e00;
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 12.5px;
+    margin-bottom: 12px;
+  }
+  .dr-notify-error {
+    background: #fdeaea;
+    color: #b54040;
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 12.5px;
+    margin-bottom: 12px;
+  }
+  .dr-notify-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 4px;
+  }
+
   /* Modal */
   .dr-modal-backdrop {
     position: fixed;
@@ -618,6 +809,9 @@ interface RoomIncident {
     report_type: "damaged" | "lost" | "found";
     status: "pending" | "repairing" | "resolved";
     note: string | null;
+    damage_cost: string | number | null;
+    settled_at: string | null;
+    guest_notified?: boolean;
     photos: string[];
     reported_at: string | null;
     resolved_at: string | null;
@@ -645,6 +839,7 @@ interface RoomIncident {
             id: number;
             first_name: string;
             last_name: string;
+            email: string | null;
         } | null;
         walkInGuest: {
             id: number;
@@ -660,6 +855,17 @@ export default function DamagedRooms() {
     const [loading, setLoading] = useState(true);
     const [previewImage, setPreviewImage] = useState<string | null>(null);
     const [repairingId, setRepairingId] = useState<number | null>(null);
+    const [settlingId, setSettlingId] = useState<number | null>(null);
+    const [editingCostId, setEditingCostId] = useState<number | null>(null);
+    const [costInput, setCostInput] = useState("");
+    const [savingCostId, setSavingCostId] = useState<number | null>(null);
+
+    // Notify guest modal
+    const [notifyTarget, setNotifyTarget] = useState<RoomIncident | null>(null);
+    const [notifyCost, setNotifyCost] = useState("");
+    const [notifyMessage, setNotifyMessage] = useState("");
+    const [notifyError, setNotifyError] = useState<string | null>(null);
+    const [sendingNotify, setSendingNotify] = useState(false);
 
     // Pagination state
     const [currentPage, setCurrentPage] = useState(1);
@@ -707,6 +913,93 @@ export default function DamagedRooms() {
             console.log("Resolve error:", err);
         } finally {
             setRepairingId(null);
+        }
+    };
+
+    const startEditCost = (report: RoomIncident) => {
+        setEditingCostId(report.id);
+        setCostInput(
+            report.damage_cost !== null && report.damage_cost !== undefined
+                ? String(Number(report.damage_cost))
+                : "",
+        );
+    };
+
+    const saveCost = async (id: number) => {
+        try {
+            setSavingCostId(id);
+            await api.put(`/incidents/${id}/cost`, {
+                damage_cost: costInput === "" ? null : Number(costInput),
+            });
+            setEditingCostId(null);
+            await getDamagedRooms(currentPage, pageSize);
+        } catch (err) {
+            console.log("Set cost error:", err);
+        } finally {
+            setSavingCostId(null);
+        }
+    };
+
+    const markSettled = async (id: number) => {
+        if (
+            !window.confirm(
+                "Mark this damage as settled? Magagawa mo lang ito kung nabayaran na ng guest.",
+            )
+        )
+            return;
+        try {
+            setSettlingId(id);
+            await api.put(`/incidents/${id}/settle`);
+            await getDamagedRooms(currentPage, pageSize);
+        } catch (err) {
+            console.log("Settle error:", err);
+        } finally {
+            setSettlingId(null);
+        }
+    };
+
+    const openNotify = (report: RoomIncident) => {
+        setNotifyTarget(report);
+        setNotifyCost(
+            report.damage_cost !== null && report.damage_cost !== undefined
+                ? String(Number(report.damage_cost))
+                : "",
+        );
+        setNotifyMessage("");
+        setNotifyError(null);
+    };
+
+    const closeNotify = () => {
+        if (sendingNotify) return;
+        setNotifyTarget(null);
+    };
+
+    const sendNotify = async () => {
+        if (!notifyTarget) return;
+
+        const isDamaged = notifyTarget.report_type === "damaged";
+        if (isDamaged && (notifyCost === "" || Number(notifyCost) <= 0)) {
+            setNotifyError("Please enter the damage fee before sending.");
+            return;
+        }
+
+        try {
+            setSendingNotify(true);
+            setNotifyError(null);
+            await api.post(`/incidents/${notifyTarget.id}/notify-guest`, {
+                ...(isDamaged ? { damage_cost: Number(notifyCost) } : {}),
+                message: notifyMessage.trim() || undefined,
+                resend: !!notifyTarget.guest_notified,
+            });
+            setNotifyTarget(null);
+            await getDamagedRooms(currentPage, pageSize);
+        } catch (err: any) {
+            setNotifyError(
+                err?.response?.data?.message ??
+                    "Failed to send. Please try again.",
+            );
+        } finally {
+            setSendingNotify(false);
         }
     };
 
@@ -815,7 +1108,10 @@ export default function DamagedRooms() {
                                             <th>Date</th>
                                             <th>Guest</th>
                                             <th>Booking Ref</th>
+                                            <th>Damage Cost</th>
+                                            <th>Payment</th>
                                             <th>Action</th>
+                                            <th>Notify</th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -996,6 +1292,163 @@ export default function DamagedRooms() {
                                                     </td>
 
                                                     <td>
+                                                        {report.report_type !==
+                                                        "damaged" ? (
+                                                            <span className="dr-na">
+                                                                —
+                                                            </span>
+                                                        ) : editingCostId ===
+                                                          report.id ? (
+                                                            <div className="dr-cost-edit">
+                                                                <input
+                                                                    type="number"
+                                                                    min="0"
+                                                                    step="0.01"
+                                                                    autoFocus
+                                                                    className="dr-cost-input"
+                                                                    placeholder="0.00"
+                                                                    value={
+                                                                        costInput
+                                                                    }
+                                                                    onChange={(
+                                                                        e,
+                                                                    ) =>
+                                                                        setCostInput(
+                                                                            e
+                                                                                .target
+                                                                                .value,
+                                                                        )
+                                                                    }
+                                                                    onKeyDown={(
+                                                                        e,
+                                                                    ) => {
+                                                                        if (
+                                                                            e.key ===
+                                                                            "Enter"
+                                                                        )
+                                                                            saveCost(
+                                                                                report.id,
+                                                                            );
+                                                                        if (
+                                                                            e.key ===
+                                                                            "Escape"
+                                                                        )
+                                                                            setEditingCostId(
+                                                                                null,
+                                                                            );
+                                                                    }}
+                                                                />
+                                                                <button
+                                                                    className="dr-btn-cost-save"
+                                                                    onClick={() =>
+                                                                        saveCost(
+                                                                            report.id,
+                                                                        )
+                                                                    }
+                                                                    disabled={
+                                                                        savingCostId ===
+                                                                        report.id
+                                                                    }
+                                                                >
+                                                                    {savingCostId ===
+                                                                    report.id
+                                                                        ? "..."
+                                                                        : "Save"}
+                                                                </button>
+                                                                <button
+                                                                    className="dr-btn-cost-cancel"
+                                                                    onClick={() =>
+                                                                        setEditingCostId(
+                                                                            null,
+                                                                        )
+                                                                    }
+                                                                >
+                                                                    ✕
+                                                                </button>
+                                                            </div>
+                                                        ) : (
+                                                            <div className="dr-cost-view">
+                                                                {report.damage_cost !==
+                                                                    null &&
+                                                                report.damage_cost !==
+                                                                    undefined ? (
+                                                                    <span className="dr-person">
+                                                                        {Number(
+                                                                            report.damage_cost,
+                                                                        ).toLocaleString(
+                                                                            "en-PH",
+                                                                            {
+                                                                                style: "currency",
+                                                                                currency:
+                                                                                    "PHP",
+                                                                            },
+                                                                        )}
+                                                                    </span>
+                                                                ) : (
+                                                                    <span className="dr-na">
+                                                                        Not set
+                                                                    </span>
+                                                                )}
+                                                                {!report.settled_at && (
+                                                                    <button
+                                                                        className="dr-btn-cost-edit"
+                                                                        onClick={() =>
+                                                                            startEditCost(
+                                                                                report,
+                                                                            )
+                                                                        }
+                                                                    >
+                                                                        {report.damage_cost !==
+                                                                            null &&
+                                                                        report.damage_cost !==
+                                                                            undefined
+                                                                            ? "Edit"
+                                                                            : "Set cost"}
+                                                                    </button>
+                                                                )}
+                                                            </div>
+                                                        )}
+                                                    </td>
+
+                                                    <td>
+                                                        {report.report_type !==
+                                                        "damaged" ? (
+                                                            <span className="dr-na">
+                                                                —
+                                                            </span>
+                                                        ) : report.settled_at ? (
+                                                            <span className="dr-resolved-label">
+                                                                ✔ Settled
+                                                            </span>
+                                                        ) : (
+                                                            <div className="dr-unsettled">
+                                                                <span className="dr-badge dr-badge-damaged">
+                                                                    Unsettled
+                                                                </span>
+                                                                {report.booking_id && (
+                                                                    <button
+                                                                        className="dr-btn-settle"
+                                                                        onClick={() =>
+                                                                            markSettled(
+                                                                                report.id,
+                                                                            )
+                                                                        }
+                                                                        disabled={
+                                                                            settlingId ===
+                                                                            report.id
+                                                                        }
+                                                                    >
+                                                                        {settlingId ===
+                                                                        report.id
+                                                                            ? "Saving..."
+                                                                            : "Mark Settled"}
+                                                                    </button>
+                                                                )}
+                                                            </div>
+                                                        )}
+                                                    </td>
+
+                                                    <td>
                                                         {report.status !==
                                                         "resolved" ? (
                                                             <button
@@ -1018,6 +1471,30 @@ export default function DamagedRooms() {
                                                         ) : (
                                                             <span className="dr-resolved-label">
                                                                 ✔ Resolved
+                                                            </span>
+                                                        )}
+                                                    </td>
+
+                                                    <td>
+                                                        {report.report_type !==
+                                                            "lost" &&
+                                                        report.booking?.user
+                                                            ?.email ? (
+                                                            <button
+                                                                className="dr-btn-notify"
+                                                                onClick={() =>
+                                                                    openNotify(
+                                                                        report,
+                                                                    )
+                                                                }
+                                                            >
+                                                                {report.guest_notified
+                                                                    ? "✉ Resend"
+                                                                    : "✉ Notify Guest"}
+                                                            </button>
+                                                        ) : (
+                                                            <span className="dr-na">
+                                                                —
                                                             </span>
                                                         )}
                                                     </td>
@@ -1133,6 +1610,105 @@ export default function DamagedRooms() {
                     )}
                 </div>
             </div>
+
+            {/* Notify Guest Modal */}
+            {notifyTarget && (
+                <div className="dr-modal-backdrop" onClick={closeNotify}>
+                    <div
+                        className="dr-notify-modal"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <h3 className="dr-notify-title">
+                            {notifyTarget.guest_notified ? "Resend" : "Send"}{" "}
+                            {notifyTarget.report_type === "damaged"
+                                ? "Damage Notice"
+                                : "Found Item Notice"}
+                        </h3>
+
+                        {notifyTarget.guest_notified && (
+                            <div className="dr-notify-warn">
+                                This guest was already notified. Sending again
+                                will email them a second time.
+                            </div>
+                        )}
+
+                        <div className="dr-notify-summary">
+                            <div>
+                                <span>To</span>
+                                {notifyTarget.booking?.user?.first_name}{" "}
+                                {notifyTarget.booking?.user?.last_name} (
+                                {notifyTarget.booking?.user?.email})
+                            </div>
+                            <div>
+                                <span>Room</span>
+                                {notifyTarget.room?.room_number ?? "—"}
+                            </div>
+                            <div>
+                                <span>Booking</span>
+                                {notifyTarget.booking?.booking_reference ?? "—"}
+                            </div>
+                            <div>
+                                <span>Details</span>
+                                {notifyTarget.note ?? "—"}
+                            </div>
+                        </div>
+
+                        {notifyTarget.report_type === "damaged" && (
+                            <label className="dr-notify-field">
+                                Damage fee (₱)
+                                <input
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    className="dr-cost-input"
+                                    style={{ width: "100%", height: 38 }}
+                                    value={notifyCost}
+                                    onChange={(e) =>
+                                        setNotifyCost(e.target.value)
+                                    }
+                                    placeholder="0.00"
+                                />
+                            </label>
+                        )}
+
+                        <label className="dr-notify-field">
+                            Message to guest (optional)
+                            <textarea
+                                className="dr-notify-textarea"
+                                rows={3}
+                                maxLength={1000}
+                                value={notifyMessage}
+                                onChange={(e) =>
+                                    setNotifyMessage(e.target.value)
+                                }
+                                placeholder="e.g. Please settle at the front desk before your next booking."
+                            />
+                        </label>
+
+                        {notifyError && (
+                            <div className="dr-notify-error">{notifyError}</div>
+                        )}
+
+                        <div className="dr-notify-actions">
+                            <button
+                                className="dr-btn-cost-cancel"
+                                style={{ height: 36, padding: "0 16px" }}
+                                onClick={closeNotify}
+                                disabled={sendingNotify}
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                className="dr-btn-resolve"
+                                onClick={sendNotify}
+                                disabled={sendingNotify}
+                            >
+                                {sendingNotify ? "Sending..." : "Send Email"}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* Image Preview Modal */}
             {previewImage && (

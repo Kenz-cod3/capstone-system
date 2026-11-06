@@ -1,9 +1,4 @@
-import {
-    useEffect,
-    useState,
-    type CSSProperties,
-    type ReactNode,
-} from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Modal, message } from "antd";
 import {
     CheckCircleFilled,
@@ -51,6 +46,7 @@ const ITEM_LABEL: Record<FeeType, string> = {
     late_checkout: "Late Check-out Fee",
     extension: "Stay Extension Fee",
     addon: "Add-on Charge",
+    room: "Room Charge",
 };
 
 const METHOD_LABEL: Record<PaymentMethod, string> = {
@@ -712,7 +708,9 @@ export default function FeeReceiptModal({ receipt, onClose }: Props) {
                             {receipt.roomNumber ?? "-"}
                             <br />
                             Paid by{" "}
-                            <strong>{METHOD_LABEL[receipt.paymentMethod]}</strong>
+                            <strong>
+                                {METHOD_LABEL[receipt.paymentMethod]}
+                            </strong>
                         </div>
                     </div>
 
@@ -727,7 +725,9 @@ export default function FeeReceiptModal({ receipt, onClose }: Props) {
                             <button
                                 type="button"
                                 className={`fee-receipt-btn fee-receipt-btn-close${
-                                    useAnonymous ? " fee-receipt-btn-active" : ""
+                                    useAnonymous
+                                        ? " fee-receipt-btn-active"
+                                        : ""
                                 }`}
                                 onClick={() => setAnonymous(true)}
                                 aria-pressed={useAnonymous}
@@ -738,7 +738,9 @@ export default function FeeReceiptModal({ receipt, onClose }: Props) {
                             <button
                                 type="button"
                                 className={`fee-receipt-btn fee-receipt-btn-close${
-                                    !useAnonymous ? " fee-receipt-btn-active" : ""
+                                    !useAnonymous
+                                        ? " fee-receipt-btn-active"
+                                        : ""
                                 }`}
                                 onClick={() => setAnonymous(false)}
                                 disabled={!hasName}
@@ -756,9 +758,7 @@ export default function FeeReceiptModal({ receipt, onClose }: Props) {
                     </div>
 
                     <div className="fee-printer-card">
-                        <div className="fee-printer-title">
-                            Thermal printer
-                        </div>
+                        <div className="fee-printer-title">Thermal printer</div>
                         <div className="fee-printer-status" aria-live="polite">
                             <span
                                 className="fee-printer-dot"

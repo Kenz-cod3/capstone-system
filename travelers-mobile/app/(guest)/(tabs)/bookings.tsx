@@ -57,12 +57,156 @@ const STATUS_CONFIG = {
   },
 };
 
+// =========================================================
+// WAITING-FOR-CONFIRMATION HELPERS
+// =========================================================
+
+const CONFIRM_WITHIN_MINUTES = 15; // adjust to your staff's realistic response time
+
+const AWAITING_CONFIG = {
+  bg: "rgba(217,119,6,0.85)",
+  text: "#fff",
+  dot: "#fff",
+  label: "Awaiting Confirmation",
+};
+
+const formatAgo = (ms: number) => {
+  const mins = Math.floor(Math.max(0, ms) / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  const h = Math.floor(mins / 60);
+  return `${h}h ${mins % 60}m ago`;
+};
+
+const formatDuration = (ms: number) => {
+  const mins = Math.max(1, Math.round(ms / 60000));
+  if (mins < 60) return `${mins} minute${mins > 1 ? "s" : ""}`;
+  const h = Math.floor(mins / 60);
+  return `${h}h ${mins % 60}m`;
+};
+
+const normalizeStatus = (raw: any) =>
+  String(raw || "pending")
+    .toLowerCase()
+    .trim()
+    .replace(/[\s-]+/g, "_");
+
+const getBookingStatus = (b: any) =>
+  normalizeStatus(b?.booked_rooms?.[0]?.status || b?.booking_status);
+
+const getPaidPayment = (b: any) =>
+  (Array.isArray(b?.payments) ? b.payments : []).find(
+    (p: any) =>
+      String(p?.payment_status || "")
+        .toLowerCase()
+        .trim() === "paid",
+  );
+
+// Pending booking that already has a paid payment = waiting for staff
+const isAwaitingConfirmation = (b: any) =>
+  getBookingStatus(b) === "pending" && !!getPaidPayment(b);
+
+const getConfirmationInfo = (b: any, now: number) => {
+  const paid = getPaidPayment(b);
+  const paidRaw = paid?.payment_date || paid?.created_at;
+  const paidTime = paidRaw ? new Date(paidRaw).getTime() : NaN;
+  const paidAt = Number.isNaN(paidTime) ? null : paidTime;
+
+  const waitedMs = paidAt ? Math.max(0, now - paidAt) : 0;
+
+  const confirmedRaw = b?.histories?.find(
+    (h: any) => h.new_status === "confirmed",
+  )?.changed_at;
+  const confirmedTime = confirmedRaw ? new Date(confirmedRaw).getTime() : NaN;
+
+  return {
+    awaiting: isAwaitingConfirmation(b),
+    waitedMs,
+    overExpected: waitedMs > CONFIRM_WITHIN_MINUTES * 60 * 1000,
+    confirmDurationMs:
+      paidAt && !Number.isNaN(confirmedTime) ? confirmedTime - paidAt : null,
+  };
+};
+
+function ConfirmationBanner({ booking, now }: { booking: any; now: number }) {
+  const status = getBookingStatus(booking);
+  const { awaiting, waitedMs, overExpected, confirmDurationMs } =
+    getConfirmationInfo(booking, now);
+
+  // Paid, waiting for staff
+  if (awaiting) {
+    return (
+      <View className="flex-row items-start bg-amber-50 border border-amber-200 rounded-xl px-3 py-3 mb-4">
+        <ActivityIndicator
+          size="small"
+          color="#b45309"
+          style={{ marginTop: 2 }}
+        />
+        <View className="flex-1 ml-3">
+          <Text className="text-amber-800 text-xs font-bold">
+            Payment received. Waiting for staff confirmation.
+          </Text>
+          <Text className="text-amber-700 text-xs mt-1">
+            Our staff will confirm your booking within{" "}
+            <Text className="font-bold">{CONFIRM_WITHIN_MINUTES} minutes</Text>.
+            Paid {formatAgo(waitedMs)}.
+          </Text>
+          {overExpected && (
+            <Text className="text-amber-800 text-xs font-bold mt-1">
+              This is taking longer than usual. Please contact our support team.
+            </Text>
+          )}
+        </View>
+      </View>
+    );
+  }
+
+  // Confirmed — show how long it took
+  if (
+    status === "confirmed" &&
+    confirmDurationMs !== null &&
+    confirmDurationMs >= 0
+  ) {
+    return (
+      <View className="bg-green-50 border border-green-200 rounded-xl px-3 py-3 mb-4">
+        <Text className="text-green-700 text-xs font-medium">
+          Your booking was confirmed {formatDuration(confirmDurationMs)} after
+          payment. See you soon!
+        </Text>
+      </View>
+    );
+  }
+
+  // Pending, unpaid
+  if (status === "pending") {
+    return (
+      <View className="bg-gray-50 border border-gray-200 rounded-xl px-3 py-3 mb-4">
+        <Text className="text-gray-600 text-xs">
+          We haven't received your payment yet.
+        </Text>
+      </View>
+    );
+  }
+
+  return null;
+}
+
 export default function Bookings() {
   const router = useRouter();
   const [data, setData] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [contentLoading, setContentLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [currentTime, setCurrentTime] = useState(Date.now());
+
+  // Keeps "Paid X ago" fresh
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setCurrentTime(Date.now());
+    }, 30000);
+
+    return () => clearInterval(interval);
+  }, []);
 
   const [filter, setFilter] = useState<"active" | "history">("active");
 
@@ -84,9 +228,13 @@ export default function Bookings() {
   // FETCH BOOKINGS
   // =========================================================
 
-  const fetchBookings = async (currentPage = 1, isRefreshing = false) => {
+  const fetchBookings = async (
+    currentPage = 1,
+    isRefreshing = false,
+    isBackground = false,
+  ) => {
     try {
-      if (!isRefreshing) {
+      if (!isRefreshing && !isBackground) {
         if (data.length === 0) {
           setLoading(true);
         } else {
@@ -113,6 +261,11 @@ export default function Bookings() {
       );
 
       setData(sortedBookings);
+
+      // Keep the open details modal in sync with fresh data
+      setSelectedBooking((prev: any) =>
+        prev ? (sortedBookings.find((b) => b.id === prev.id) ?? prev) : prev,
+      );
 
       if (res.data?.last_page) {
         setLastPage(res.data.last_page);
@@ -169,12 +322,25 @@ export default function Bookings() {
   }, [filter, page]);
 
   // =========================================================
+  // AUTO-REFRESH WHILE A PAID BOOKING AWAITS CONFIRMATION
+  // =========================================================
+
+  const hasAwaiting = data.some(isAwaitingConfirmation);
+
+  useEffect(() => {
+    if (!hasAwaiting) return;
+
+    const t = setInterval(() => fetchBookings(page, false, true), 10000);
+
+    return () => clearInterval(t);
+  }, [hasAwaiting, page, filter]);
+
+  // =========================================================
   // FILTER DATA
   // =========================================================
 
   const filteredData = data.filter((item) => {
-    const status =
-      item.booked_rooms?.[0]?.status || item.booking_status || "pending";
+    const status = getBookingStatus(item);
 
     if (filter === "active") {
       // Active = pending, confirmed, checked_in
@@ -235,21 +401,11 @@ export default function Bookings() {
   const needsPayment = (booking: any) => {
     if (!booking) return false;
 
-    const status =
-      booking.booked_rooms?.[0]?.status ||
-      booking.booking_status ||
-      "pending";
-
     // Only pending bookings need payment
-    if (status !== "pending") return false;
+    if (getBookingStatus(booking) !== "pending") return false;
 
     // Check if there's any paid payment
-    const payments = Array.isArray(booking.payments) ? booking.payments : [];
-    const hasPaid = payments.some(
-      (p: any) => String(p?.payment_status || "").toLowerCase() === "paid",
-    );
-
-    return !hasPaid;
+    return !getPaidPayment(booking);
   };
 
   // =========================================================
@@ -304,8 +460,7 @@ export default function Bookings() {
     const room = booking.booked_rooms?.[0]?.room || booking.rooms?.[0];
     const bookedRoom = booking.booked_rooms?.[0];
 
-    const stayType =
-      bookedRoom?.stay_type || booking.stay_type || "overnight";
+    const stayType = bookedRoom?.stay_type || booking.stay_type || "overnight";
 
     closeBookingDetails();
 
@@ -435,6 +590,7 @@ export default function Bookings() {
         data={filteredData}
         keyExtractor={(item) => item.id.toString()}
         showsVerticalScrollIndicator={false}
+        extraData={currentTime}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -479,21 +635,37 @@ export default function Bookings() {
           const room = item.booked_rooms?.[0]?.room || item.rooms?.[0];
           const normalImage = room?.image_url || null;
 
-          const bookingStatus =
-            item.booked_rooms?.[0]?.status ||
-            item.booking_status ||
-            "pending";
+          const bookedRoomsForCard = Array.isArray(item.booked_rooms)
+            ? item.booked_rooms
+            : [];
 
-          const statusKey = String(bookingStatus)
-            .toLowerCase()
-            .replace("-", "_");
+          const roomNumbers = bookedRoomsForCard
+            .map((br: any) => br?.room?.room_number ?? br?.room_number)
+            .filter(Boolean);
 
-          const s = STATUS_CONFIG[statusKey as keyof typeof STATUS_CONFIG] ?? {
-            bg: "rgba(0,0,0,0.45)",
-            text: "#fff",
-            dot: "#fff",
-            label: bookingStatus,
-          };
+          const roomDisplay =
+            roomNumbers.length > 0
+              ? roomNumbers.slice(0, 2).join(", ") +
+                (roomNumbers.length > 2
+                  ? ` +${roomNumbers.length - 2} more`
+                  : "")
+              : (room?.room_number ?? "N/A");
+
+          const roomCount = bookedRoomsForCard.length || 1;
+
+          const bookingStatus = getBookingStatus(item);
+          const statusKey = bookingStatus;
+
+          const awaiting = isAwaitingConfirmation(item);
+
+          const s = awaiting
+            ? AWAITING_CONFIG
+            : (STATUS_CONFIG[statusKey as keyof typeof STATUS_CONFIG] ?? {
+                bg: "rgba(0,0,0,0.45)",
+                text: "#fff",
+                dot: "#fff",
+                label: bookingStatus,
+              });
 
           const nights = (() => {
             if (!item.check_in_date || !item.check_out_date) return null;
@@ -555,14 +727,24 @@ export default function Bookings() {
                 <View className="absolute bottom-4 left-4 right-4 flex-row justify-between items-end">
                   <View>
                     <Text className="text-white/60 text-[10px] tracking-widest uppercase mb-0.5">
-                      Room
+                      {roomCount > 1 ? "Rooms" : "Room"}
                     </Text>
+
                     <Text
                       className="text-white text-3xl"
                       style={{ fontFamily: "Georgia" }}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
                     >
-                      {room?.room_number ?? "N/A"}
+                      {roomDisplay}
                     </Text>
+
+                    {roomCount > 1 && (
+                      <Text className="text-white/70 text-[10px] mt-1">
+                        {roomCount} rooms booked
+                      </Text>
+                    )}
+                    
                   </View>
 
                   <Text
@@ -608,6 +790,9 @@ export default function Bookings() {
                   </View>
                 </View>
 
+                {/* CONFIRMATION STATUS BANNER */}
+                <ConfirmationBanner booking={item} now={currentTime} />
+
                 <View className="h-px bg-[#1a4a35]/06 mb-4" />
 
                 {/* BUTTONS */}
@@ -630,7 +815,11 @@ export default function Bookings() {
                       >
                         View Details
                       </Text>
-                      <Ionicons name="arrow-forward" size={13} color="#c9a96e" />
+                      <Ionicons
+                        name="arrow-forward"
+                        size={13}
+                        color="#c9a96e"
+                      />
                     </LinearGradient>
                   </TouchableOpacity>
 
@@ -707,17 +896,12 @@ export default function Bookings() {
             </View>
 
             {(() => {
-              const rawStatus =
-                selectedBooking?.booking_status ||
-                selectedBooking?.booked_rooms?.[0]?.status ||
-                "pending";
+              const bookingStatus = getBookingStatus(selectedBooking);
+              const awaiting = isAwaitingConfirmation(selectedBooking);
 
-              const bookingStatus = String(rawStatus)
-                .toLowerCase()
-                .replace(/[\s-]+/g, "_");
-
-              const statusLabel =
-                bookingStatus === "checked_in"
+              const statusLabel = awaiting
+                ? "Awaiting Confirmation"
+                : bookingStatus === "checked_in"
                   ? "Checked In"
                   : bookingStatus === "checked_out"
                     ? "Checked Out"
@@ -750,39 +934,15 @@ export default function Bookings() {
                 ? String(paymentStatus).toUpperCase()
                 : "—";
 
-              const bookedRoom = selectedBooking?.booked_rooms?.[0];
-              const room = bookedRoom?.room;
+              // =========================================================
+              // ALL ROOMS INCLUDED IN THIS BOOKING
+              // =========================================================
 
-              const roomNumber =
-                room?.room_number ||
-                bookedRoom?.room_number ||
-                selectedBooking?.room_number ||
-                "—";
-
-              const roomType =
-                room?.room_type?.type_name ||
-                room?.roomType?.type_name ||
-                bookedRoom?.room_type ||
-                "Room";
-
-              const checkIn =
-                bookedRoom?.check_in_date || selectedBooking?.check_in_date;
-
-              const checkOut =
-                bookedRoom?.check_out_date || selectedBooking?.check_out_date;
-
-              const stayType =
-                bookedRoom?.stay_type ||
-                selectedBooking?.stay_type ||
-                "overnight";
-
-              const nights = (() => {
-                if (!checkIn || !checkOut) return 1;
-                const start = new Date(checkIn).getTime();
-                const end = new Date(checkOut).getTime();
-                const diff = Math.round((end - start) / (1000 * 60 * 60 * 24));
-                return Math.max(1, diff);
-              })();
+              const bookedRooms = Array.isArray(selectedBooking?.booked_rooms)
+                ? selectedBooking.booked_rooms
+                : Array.isArray(selectedBooking?.bookedRooms)
+                  ? selectedBooking.bookedRooms
+                  : [];
 
               const statusColor =
                 bookingStatus === "confirmed"
@@ -819,6 +979,14 @@ export default function Bookings() {
                     </View>
                   </View>
 
+                  {/* CONFIRMATION STATUS BANNER */}
+                  <View className="pt-4">
+                    <ConfirmationBanner
+                      booking={selectedBooking}
+                      now={currentTime}
+                    />
+                  </View>
+
                   {/* BOOKING REFERENCE */}
                   <View className="py-5 border-b border-[#1a4a35]/10">
                     <Text className="text-[#1a4a35]/45 text-xs mb-1">
@@ -832,79 +1000,147 @@ export default function Bookings() {
                     </Text>
                   </View>
 
-                  {/* ROOM */}
+                  {/* ===================================================== */}
+                  {/* ALL BOOKED ROOMS AND THEIR STAY INFORMATION           */}
+                  {/* ===================================================== */}
+
                   <View className="py-5 border-b border-[#1a4a35]/10">
-                    <Text className="text-[#1a4a35]/45 text-xs mb-2">Room</Text>
+                    {bookedRooms.length > 0 ? (
+                      bookedRooms.map((bookedRoom: any, index: number) => {
+                        const room = bookedRoom?.room;
 
-                    <View className="flex-row justify-between items-start">
-                      <View>
-                        <Text className="text-[#1a4a35] text-base font-bold">
-                          Room {roomNumber}
-                        </Text>
-                        <Text className="text-[#1a4a35]/60 text-sm mt-1">
-                          {roomType}
-                        </Text>
-                        <Text className="text-[#1a4a35]/50 text-xs mt-1 capitalize">
-                          {String(stayType).replace(/_/g, " ")}
-                        </Text>
-                      </View>
+                        const roomNumber =
+                          room?.room_number ||
+                          bookedRoom?.room_number ||
+                          bookedRoom?.room_id ||
+                          "—";
 
-                      <Text className="text-[#1a4a35] text-lg font-bold">
-                        {formatPrice(
+                        const roomType =
+                          room?.room_type?.type_name ||
+                          room?.roomType?.type_name ||
+                          bookedRoom?.room_type?.type_name ||
+                          (typeof bookedRoom?.room_type === "string"
+                            ? bookedRoom.room_type
+                            : null) ||
+                          "Room";
+
+                        const checkIn = bookedRoom?.check_in_date;
+                        const checkOut = bookedRoom?.check_out_date;
+
+                        const stayType = bookedRoom?.stay_type || "overnight";
+
+                        const nights = (() => {
+                          if (!checkIn || !checkOut) return 1;
+
+                          const start = new Date(checkIn).getTime();
+                          const end = new Date(checkOut).getTime();
+
+                          const diff = Math.round(
+                            (end - start) / (1000 * 60 * 60 * 24),
+                          );
+
+                          return Math.max(1, diff);
+                        })();
+
+                        const durationLabel =
+                          stayType === "short_stay"
+                            ? "Short stay"
+                            : `${nights} night${nights !== 1 ? "s" : ""}`;
+
+                        const roomPrice =
                           bookedRoom?.subtotal ??
-                            bookedRoom?.price_at_time_of_booking ??
-                            selectedBooking?.total_price ??
-                            0,
-                        )}
+                          bookedRoom?.price_at_time_of_booking ??
+                          0;
+
+                        return (
+                          <View
+                            key={bookedRoom.id ?? `${roomNumber}-${index}`}
+                            className="mb-5"
+                          >
+                            {/* ROOM DETAILS */}
+                            <View className="flex-row justify-between items-start">
+                              <View className="flex-1">
+                                <Text className="text-[#1a4a35] text-base font-bold">
+                                  Room {roomNumber}
+                                </Text>
+
+                                <Text className="text-[#1a4a35]/60 text-sm mt-1">
+                                  {roomType}
+                                </Text>
+
+                                <Text className="text-[#1a4a35]/50 text-xs mt-1 capitalize">
+                                  {String(stayType).replace(/_/g, " ")}
+                                </Text>
+                              </View>
+
+                              <Text className="text-[#1a4a35] text-lg font-bold">
+                                {formatPrice(roomPrice)}
+                              </Text>
+                            </View>
+
+                            {/* STAY INFORMATION */}
+                            <View className="bg-[#1a4a35]/[0.04] rounded-xl p-3 mt-4">
+                              <Text className="text-[#1a4a35]/45 text-[10px] uppercase mb-3">
+                                Stay Information
+                              </Text>
+
+                              <View className="flex-row justify-between">
+                                <View className="flex-1">
+                                  <Text className="text-[#1a4a35]/45 text-[10px] uppercase">
+                                    Check-in
+                                  </Text>
+
+                                  <Text className="text-[#1a4a35] font-bold mt-1">
+                                    {formatDate(checkIn)}
+                                  </Text>
+                                </View>
+
+                                <View className="flex-1 items-end">
+                                  <Text className="text-[#1a4a35]/45 text-[10px] uppercase">
+                                    Check-out
+                                  </Text>
+
+                                  <Text className="text-[#1a4a35] font-bold mt-1">
+                                    {formatDate(checkOut)}
+                                  </Text>
+                                </View>
+                              </View>
+
+                              <View className="flex-row justify-between mt-4">
+                                <View>
+                                  <Text className="text-[#1a4a35]/45 text-[10px] uppercase">
+                                    Stay Type
+                                  </Text>
+
+                                  <Text className="text-[#1a4a35] font-bold mt-1 capitalize">
+                                    {String(stayType).replace(/_/g, " ")}
+                                  </Text>
+                                </View>
+
+                                <View className="items-end">
+                                  <Text className="text-[#1a4a35]/45 text-[10px] uppercase">
+                                    Duration
+                                  </Text>
+
+                                  <Text className="text-[#1a4a35] font-bold mt-1">
+                                    {durationLabel}
+                                  </Text>
+                                </View>
+                              </View>
+                            </View>
+
+                            {/* SEPARATOR BETWEEN ROOMS */}
+                            {index !== bookedRooms.length - 1 && (
+                              <View className="h-px bg-[#1a4a35]/10 mt-5" />
+                            )}
+                          </View>
+                        );
+                      })
+                    ) : (
+                      <Text className="text-[#1a4a35]/50 text-sm">
+                        No room information available.
                       </Text>
-                    </View>
-                  </View>
-
-                  {/* STAY INFORMATION */}
-                  <View className="py-5 border-b border-[#1a4a35]/10">
-                    <Text className="text-[#1a4a35]/45 text-xs mb-4">
-                      Stay Information
-                    </Text>
-
-                    <View className="flex-row justify-between">
-                      <View>
-                        <Text className="text-[#1a4a35]/45 text-[10px] uppercase">
-                          Check-in
-                        </Text>
-                        <Text className="text-[#1a4a35] font-bold mt-1">
-                          {formatDate(checkIn)}
-                        </Text>
-                      </View>
-
-                      <View className="items-end">
-                        <Text className="text-[#1a4a35]/45 text-[10px] uppercase">
-                          Check-out
-                        </Text>
-                        <Text className="text-[#1a4a35] font-bold mt-1">
-                          {formatDate(checkOut)}
-                        </Text>
-                      </View>
-                    </View>
-
-                    <View className="flex-row justify-between mt-5">
-                      <View>
-                        <Text className="text-[#1a4a35]/45 text-[10px] uppercase">
-                          Stay Type
-                        </Text>
-                        <Text className="text-[#1a4a35] font-bold mt-1 capitalize">
-                          {String(stayType).replace(/_/g, " ")}
-                        </Text>
-                      </View>
-
-                      <View className="items-end">
-                        <Text className="text-[#1a4a35]/45 text-[10px] uppercase">
-                          Duration
-                        </Text>
-                        <Text className="text-[#1a4a35] font-bold mt-1">
-                          {nights} night{nights !== 1 ? "s" : ""}
-                        </Text>
-                      </View>
-                    </View>
+                    )}
                   </View>
 
                   {/* PAYMENT */}
@@ -1025,7 +1261,11 @@ export default function Bookings() {
                           end={{ x: 1, y: 0 }}
                           className="flex-row items-center justify-center py-4 gap-2"
                         >
-                          <Ionicons name="card-outline" size={18} color="#fff" />
+                          <Ionicons
+                            name="card-outline"
+                            size={18}
+                            color="#fff"
+                          />
                           <Text className="text-white font-bold">
                             Continue Payment
                           </Text>

@@ -131,6 +131,7 @@ class NotificationController extends Controller
             'title',
             'message',
             'booking_id',
+            'room_incident_id',
             'is_read',
             'created_at',
         ])

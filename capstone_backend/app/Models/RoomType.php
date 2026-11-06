@@ -15,6 +15,7 @@ class RoomType extends Model
         'short_stay_hours',
         'overnight_checkout_time',
         'standard_checkin_time',
+        'early_checkin_cutoff_time',
         'early_checkin_fee',
         'late_checkout_fee',
         'extension_fee',

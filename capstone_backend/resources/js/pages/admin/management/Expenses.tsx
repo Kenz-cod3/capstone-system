@@ -1,14 +1,6 @@
 // expenses.tsx
 import React, { useState, useEffect } from "react";
-import {
-    Table,
-    Select,
-    message,
-    Spin,
-    DatePicker,
-    Row,
-    Col,
-} from "antd";
+import { Table, Select, message, Spin, DatePicker, Row, Col } from "antd";
 import type { Dayjs } from "dayjs";
 import dayjs from "dayjs";
 import api from "@/services/api";
@@ -38,10 +30,16 @@ interface Transaction {
 
 export default function ExpensesPage() {
     const [transactions, setTransactions] = useState<Transaction[]>([]);
-    const [filteredTransactions, setFilteredTransactions] = useState<Transaction[]>([]);
+    const [filteredTransactions, setFilteredTransactions] = useState<
+        Transaction[]
+    >([]);
     const [categories, setCategories] = useState<Category[]>([]);
-    const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
-    const [dateRange, setDateRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
+    const [selectedCategory, setSelectedCategory] = useState<string | null>(
+        null,
+    );
+    const [dateRange, setDateRange] = useState<
+        [Dayjs | null, Dayjs | null] | null
+    >(null);
     const [loading, setLoading] = useState<boolean>(false);
     const [totalExpenses, setTotalExpenses] = useState<number>(0);
     const [totalDeposits, setTotalDeposits] = useState<number>(0);
@@ -49,10 +47,12 @@ export default function ExpensesPage() {
     const fetchCategories = async () => {
         try {
             const res = await api.get("/cash-categories");
-            const cats = (res.data || []);
+            const cats = res.data || [];
             setCategories(cats);
         } catch (error: any) {
-            message.error(error.response?.data?.message || "Failed to fetch categories");
+            message.error(
+                error.response?.data?.message || "Failed to fetch categories",
+            );
         }
     };
 
@@ -60,12 +60,14 @@ export default function ExpensesPage() {
         setLoading(true);
         try {
             const res = await api.get("/cash");
-            const allTransactions = (res.data || []);
+            const allTransactions = res.data || [];
             setTransactions(allTransactions);
             setFilteredTransactions(allTransactions);
             calculateTotals(allTransactions);
         } catch (error: any) {
-            message.error(error.response?.data?.message || "Failed to fetch transactions");
+            message.error(
+                error.response?.data?.message || "Failed to fetch transactions",
+            );
         } finally {
             setLoading(false);
         }
@@ -82,16 +84,22 @@ export default function ExpensesPage() {
         setTotalDeposits(deposits);
     };
 
-    const isDateInRange = (dateStr: string, startDate: Dayjs | null, endDate: Dayjs | null): boolean => {
+    const isDateInRange = (
+        dateStr: string,
+        startDate: Dayjs | null,
+        endDate: Dayjs | null,
+    ): boolean => {
         if (!startDate || !endDate) return true;
 
         const date = dayjs(dateStr);
-        const start = startDate.startOf('day');
-        const end = endDate.endOf('day');
+        const start = startDate.startOf("day");
+        const end = endDate.endOf("day");
 
-        return (date.isAfter(start) && date.isBefore(end)) ||
+        return (
+            (date.isAfter(start) && date.isBefore(end)) ||
             date.isSame(start) ||
-            date.isSame(end);
+            date.isSame(end)
+        );
     };
 
     const applyFilters = () => {
@@ -99,13 +107,13 @@ export default function ExpensesPage() {
 
         if (selectedCategory) {
             filtered = filtered.filter(
-                (t) => t.category_id === parseInt(selectedCategory)
+                (t) => t.category_id === parseInt(selectedCategory),
             );
         }
 
         if (dateRange && dateRange[0] && dateRange[1]) {
             filtered = filtered.filter((t) =>
-                isDateInRange(t.created_at, dateRange[0], dateRange[1])
+                isDateInRange(t.created_at, dateRange[0], dateRange[1]),
             );
         }
 
@@ -125,7 +133,7 @@ export default function ExpensesPage() {
     };
 
     const handleDateRangeChange = (
-        dates: [Dayjs | null, Dayjs | null] | null
+        dates: [Dayjs | null, Dayjs | null] | null,
     ) => {
         setDateRange(dates);
     };
@@ -154,21 +162,31 @@ export default function ExpensesPage() {
             title: "Type",
             dataIndex: "type",
             key: "type",
-            render: (type: string) => (
-                type === "pay_in" 
-                    ? <span className="inline-flex items-center px-3 py-1 rounded-full text-[11.5px] font-medium bg-emerald-50 text-emerald-700">Deposit</span>
-                    : <span className="inline-flex items-center px-3 py-1 rounded-full text-[11.5px] font-medium bg-amber-50 text-amber-700">Expense</span>
-            ),
+            render: (type: string) =>
+                type === "pay_in" ? (
+                    <span className="inline-flex items-center px-3 py-1 rounded-full text-[11.5px] font-medium bg-emerald-50 text-emerald-700">
+                        Deposit
+                    </span>
+                ) : (
+                    <span className="inline-flex items-center px-3 py-1 rounded-full text-[11.5px] font-medium bg-amber-50 text-amber-700">
+                        Expense
+                    </span>
+                ),
         },
         {
             title: "Category",
             dataIndex: ["category", "name"],
             key: "category",
-            render: (name: string, record: Transaction) => (
-                record.type === "pay_in"
-                    ? <span className="inline-flex items-center px-3 py-1 rounded-full text-[11.5px] font-medium bg-emerald-50 text-emerald-700">{name || "Deposit"}</span>
-                    : <span className="inline-flex items-center px-3 py-1 rounded-full text-[11.5px] font-medium bg-amber-50 text-amber-700">{name || "—"}</span>
-            ),
+            render: (name: string, record: Transaction) =>
+                record.type === "pay_in" ? (
+                    <span className="inline-flex items-center px-3 py-1 rounded-full text-[11.5px] font-medium bg-emerald-50 text-emerald-700">
+                        {name || "Deposit"}
+                    </span>
+                ) : (
+                    <span className="inline-flex items-center px-3 py-1 rounded-full text-[11.5px] font-medium bg-amber-50 text-amber-700">
+                        {name || "—"}
+                    </span>
+                ),
         },
         {
             title: "Person",
@@ -181,32 +199,48 @@ export default function ExpensesPage() {
                         </span>
                     );
                 }
-                if (record.category?.name === "cash advance" && record.type === "pay_out") {
+                if (
+                    record.category?.name === "cash advance" &&
+                    record.type === "pay_out"
+                ) {
                     return <span className="text-gray-400">Unassigned</span>;
                 }
                 return <span className="text-gray-400">—</span>;
             },
         },
         {
-            title: "Description",
+            title: "Note",
             dataIndex: "description",
             key: "description",
-            render: (desc: string) => (
-                <span className="text-gray-500 text-[13px]">
-                    {desc || "Manual entry"}
-                </span>
-            ),
+            render: (desc: string) => {
+                const hasNote = desc && desc !== "Manual entry";
+                return (
+                    <span
+                        title={hasNote ? desc : undefined}
+                        className={`inline-block max-w-[240px] truncate align-middle text-[13px] ${
+                            hasNote ? "text-gray-600" : "text-stone-300"
+                        }`}
+                    >
+                        {hasNote ? desc : "—"}
+                    </span>
+                );
+            },
         },
         {
             title: "Amount",
             dataIndex: "amount",
             key: "amount",
             align: "right" as const,
-            render: (amount: number, record: Transaction) => (
-                record.type === "pay_in"
-                    ? <span className="font-bold text-emerald-600 text-sm">+₱{Number(amount).toLocaleString()}</span>
-                    : <span className="font-bold text-rose-600 text-sm">-₱{Number(amount).toLocaleString()}</span>
-            ),
+            render: (amount: number, record: Transaction) =>
+                record.type === "pay_in" ? (
+                    <span className="font-bold text-emerald-600 text-sm">
+                        +₱{Number(amount).toLocaleString()}
+                    </span>
+                ) : (
+                    <span className="font-bold text-rose-600 text-sm">
+                        -₱{Number(amount).toLocaleString()}
+                    </span>
+                ),
         },
     ];
 
@@ -215,8 +249,12 @@ export default function ExpensesPage() {
     return (
         <div className="min-h-screen font-['DM_Sans',sans-serif]">
             <div className="mb-8">
-                <h1 className="text-[28px] font-bold text-gray-900 mb-1 tracking-tight">Cash Transactions</h1>
-                <p className="text-[13px] text-stone-500 font-normal">Track and monitor all cash deposits and expenses</p>
+                <h1 className="text-[28px] font-bold text-gray-900 mb-1 tracking-tight">
+                    Cash Transactions
+                </h1>
+                <p className="text-[13px] text-stone-500 font-normal">
+                    Track and monitor all cash deposits and expenses
+                </p>
             </div>
 
             <Row gutter={[24, 24]} style={{ marginBottom: 24 }}>
@@ -225,8 +263,16 @@ export default function ExpensesPage() {
                         <div className="text-[11px] font-semibold text-stone-500 tracking-wide uppercase mb-2 flex items-center gap-1.5">
                             <span>Total Deposits</span>
                         </div>
-                        <div className="text-[32px] font-bold text-emerald-700 m-0">₱{totalDeposits.toLocaleString()}</div>
-                        <div className="text-xs text-stone-600 mt-2">{transactions.filter(t => t.type === "pay_in").length} deposit(s)</div>
+                        <div className="text-[32px] font-bold text-emerald-700 m-0">
+                            ₱{totalDeposits.toLocaleString()}
+                        </div>
+                        <div className="text-xs text-stone-600 mt-2">
+                            {
+                                transactions.filter((t) => t.type === "pay_in")
+                                    .length
+                            }{" "}
+                            deposit(s)
+                        </div>
                     </div>
                 </Col>
                 <Col xs={24} sm={12} lg={8}>
@@ -234,8 +280,16 @@ export default function ExpensesPage() {
                         <div className="text-[11px] font-semibold text-stone-500 tracking-wide uppercase mb-2 flex items-center gap-1.5">
                             <span>Total Expenses</span>
                         </div>
-                        <div className="text-[32px] font-bold text-rose-600 m-0">₱{totalExpenses.toLocaleString()}</div>
-                        <div className="text-xs text-stone-600 mt-2">{transactions.filter(t => t.type === "pay_out").length} expense(s)</div>
+                        <div className="text-[32px] font-bold text-rose-600 m-0">
+                            ₱{totalExpenses.toLocaleString()}
+                        </div>
+                        <div className="text-xs text-stone-600 mt-2">
+                            {
+                                transactions.filter((t) => t.type === "pay_out")
+                                    .length
+                            }{" "}
+                            expense(s)
+                        </div>
                     </div>
                 </Col>
                 <Col xs={24} sm={12} lg={8}>
@@ -243,10 +297,14 @@ export default function ExpensesPage() {
                         <div className="text-[11px] font-semibold text-stone-500 tracking-wide uppercase mb-2 flex items-center gap-1.5">
                             <span>Net Balance</span>
                         </div>
-                        <div className={`text-[32px] font-bold m-0 ${netTotal >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                        <div
+                            className={`text-[32px] font-bold m-0 ${netTotal >= 0 ? "text-emerald-700" : "text-rose-600"}`}
+                        >
                             ₱{Math.abs(netTotal).toLocaleString()}
                         </div>
-                        <div className="text-xs text-stone-600 mt-2">{dateRange ? "Filtered period" : "All time"}</div>
+                        <div className="text-xs text-stone-600 mt-2">
+                            {dateRange ? "Filtered period" : "All time"}
+                        </div>
                     </div>
                 </Col>
             </Row>
@@ -262,7 +320,11 @@ export default function ExpensesPage() {
                                 ? `${dateRange[0].format("MMM DD")} - ${dateRange[1].format("MMM DD, YYYY")}`
                                 : "All Time"}
                         </div>
-                        <div className="text-xs text-stone-600 mt-2">{dateRange ? "Filtered period" : "Showing all records"}</div>
+                        <div className="text-xs text-stone-600 mt-2">
+                            {dateRange
+                                ? "Filtered period"
+                                : "Showing all records"}
+                        </div>
                     </div>
                 </Col>
                 <Col xs={24} sm={12} lg={8}>
@@ -272,10 +334,15 @@ export default function ExpensesPage() {
                         </div>
                         <div className="text-lg font-semibold text-gray-900">
                             {selectedCategory
-                                ? categories.find(c => c.id === parseInt(selectedCategory))?.name || "Selected"
+                                ? categories.find(
+                                      (c) =>
+                                          c.id === parseInt(selectedCategory),
+                                  )?.name || "Selected"
                                 : "All Categories"}
                         </div>
-                        <div className="text-xs text-stone-600 mt-2">{categories.length} available categories</div>
+                        <div className="text-xs text-stone-600 mt-2">
+                            {categories.length} available categories
+                        </div>
                     </div>
                 </Col>
                 <Col xs={24} sm={12} lg={8}>
@@ -283,15 +350,21 @@ export default function ExpensesPage() {
                         <div className="text-[11px] font-semibold text-stone-500 tracking-wide uppercase mb-2 flex items-center gap-1.5">
                             <span>Total Records</span>
                         </div>
-                        <div className="text-[28px] font-bold text-gray-900">{filteredTransactions.length}</div>
-                        <div className="text-xs text-stone-600 mt-2">Transactions found</div>
+                        <div className="text-[28px] font-bold text-gray-900">
+                            {filteredTransactions.length}
+                        </div>
+                        <div className="text-xs text-stone-600 mt-2">
+                            Transactions found
+                        </div>
                     </div>
                 </Col>
             </Row>
 
             <div className="bg-white rounded-2xl border border-stone-200 shadow-sm mb-6 overflow-hidden">
                 <div className="px-7 py-5 border-b border-stone-100 flex items-center justify-between flex-wrap gap-4">
-                    <h2 className="text-base font-semibold text-gray-900 m-0">Transaction History</h2>
+                    <h2 className="text-base font-semibold text-gray-900 m-0">
+                        Transaction History
+                    </h2>
                     {/* <span className="inline-flex items-center px-2.5 py-0.5 rounded-xl bg-rose-600 text-white text-[11px] font-semibold tracking-wide">
                         {filteredTransactions.length} records
                     </span> */}
@@ -300,7 +373,9 @@ export default function ExpensesPage() {
                 <div className="p-7">
                     <div className="flex flex-wrap gap-4 items-end mb-6">
                         <div className="flex-1 min-w-[160px]">
-                            <div className="block text-[11px] font-semibold text-stone-500 tracking-wide uppercase mb-2">Category</div>
+                            <div className="block text-[11px] font-semibold text-stone-500 tracking-wide uppercase mb-2">
+                                Category
+                            </div>
                             <Select
                                 className="expenses-select w-full"
                                 placeholder="All Categories"
@@ -310,7 +385,10 @@ export default function ExpensesPage() {
                                 style={{ width: "100%" }}
                             >
                                 {categories.map((c) => (
-                                    <Select.Option key={c.id} value={String(c.id)}>
+                                    <Select.Option
+                                        key={c.id}
+                                        value={String(c.id)}
+                                    >
                                         {c.name}
                                     </Select.Option>
                                 ))}
@@ -318,7 +396,9 @@ export default function ExpensesPage() {
                         </div>
 
                         <div className="flex-1 min-w-[160px]">
-                            <div className="block text-[11px] font-semibold text-stone-500 tracking-wide uppercase mb-2">Date Range</div>
+                            <div className="block text-[11px] font-semibold text-stone-500 tracking-wide uppercase mb-2">
+                                Date Range
+                            </div>
                             <RangePicker
                                 className="expenses-datepicker w-full"
                                 value={dateRange}
@@ -329,8 +409,13 @@ export default function ExpensesPage() {
                         </div>
 
                         <div className="flex-none">
-                            <div className="text-[11px] font-semibold text-stone-500 tracking-wide uppercase mb-2 invisible">Reset</div>
-                            <button className="h-[42px] px-5 rounded-lg border border-stone-200 bg-transparent text-sm font-medium text-stone-500 cursor-pointer transition-all duration-150 hover:border-gray-900 hover:text-gray-900 hover:bg-stone-50" onClick={resetFilters}>
+                            <div className="text-[11px] font-semibold text-stone-500 tracking-wide uppercase mb-2 invisible">
+                                Reset
+                            </div>
+                            <button
+                                className="h-[42px] px-5 rounded-lg border border-stone-200 bg-transparent text-sm font-medium text-stone-500 cursor-pointer transition-all duration-150 hover:border-gray-900 hover:text-gray-900 hover:bg-stone-50"
+                                onClick={resetFilters}
+                            >
                                 Reset Filters
                             </button>
                         </div>
@@ -340,8 +425,12 @@ export default function ExpensesPage() {
                         {filteredTransactions.length === 0 && !loading ? (
                             <div className="text-center py-[60px] px-5 text-stone-400">
                                 <div className="text-5xl mb-4">📋</div>
-                                <div className="text-sm font-medium text-stone-500">No transaction records found</div>
-                                <div className="text-xs text-stone-400 mt-2">Try adjusting your filters</div>
+                                <div className="text-sm font-medium text-stone-500">
+                                    No transaction records found
+                                </div>
+                                <div className="text-xs text-stone-400 mt-2">
+                                    Try adjusting your filters
+                                </div>
                             </div>
                         ) : (
                             <Table
@@ -352,7 +441,8 @@ export default function ExpensesPage() {
                                 pagination={{
                                     pageSize: 10,
                                     showSizeChanger: true,
-                                    showTotal: (total) => `${total} total transactions`,
+                                    showTotal: (total) =>
+                                        `${total} total transactions`,
                                     style: { padding: "16px 0 0 0", margin: 0 },
                                 }}
                                 // scroll={{ x: 900 }}

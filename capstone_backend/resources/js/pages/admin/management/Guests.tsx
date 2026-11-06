@@ -12,7 +12,6 @@ import {
     DeleteOutlined,
     CheckCircleOutlined,
     StarOutlined,
-    ClockCircleOutlined,
     TrophyOutlined,
     CreditCardOutlined,
     TeamOutlined,
@@ -31,14 +30,13 @@ import {
 import {
     Select,
     Spin,
-    Empty,
     message,
     Modal,
     Dropdown,
     Tooltip,
+    Table,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { Table } from "antd";
 import { format } from "date-fns";
 import dayjs from "dayjs";
 
@@ -73,7 +71,7 @@ const getLoyaltyLevel = (totalSpent = 0) => {
     return { level: "Bronze", color: "#b45309", bg: "#fef3c7" };
 };
 
-// Stat Card Component (matches Users.tsx / WalkInGuests.tsx)
+// Stat Card Component
 const StatCard = ({
     title,
     value,
@@ -153,19 +151,6 @@ export default function Guests() {
             : `${BASE_URL}/storage/${user.profile_image}`;
     };
 
-    // ──────────────────────────────────────────────────────────────────────
-    // DEBUG NOTE: this is the single source of truth for the table + stats.
-    // If counts on screen ever look wrong, check these things IN ORDER:
-    //   1. `params` below — confirm filters/search/sort are actually sent
-    //   2. `paginatedData.data` — is the API returning guest-only rows, or
-    //      do we still need the `.filter(role === 'guest')` safety net?
-    //   3. Stats are computed from `guestUsers` (current PAGE only), NOT
-    //      from `paginatedData.total` — so "Total Guests" stat uses the
-    //      server-side total, but "New This Month" / "Total Revenue" /
-    //      "Avg Bookings" only reflect what's on the CURRENT page.
-    //      This is a known limitation — if numbers look "too small",
-    //      this is almost certainly why. Fix = compute these server-side.
-    // ──────────────────────────────────────────────────────────────────────
     const fetchUsers = async (silent = false) => {
         try {
             if (!silent) setLoading(true);
@@ -180,15 +165,14 @@ export default function Guests() {
             const response = await api.get("/users", { params });
             const paginatedData = response.data;
             const usersData = paginatedData.data || [];
-            // Safety net: API is expected to filter by role=guest server-side,
-            // but we re-filter client-side in case the backend ignores `role`.
+            
+            // Safety net: re-filter client-side just in case
             const guestUsers = usersData.filter((u: User) => u.role === "guest");
 
             setUsers(guestUsers);
             setTotal(paginatedData.total);
             setPerPage(paginatedData.per_page);
 
-            // ⚠️ CURRENT-PAGE-ONLY METRICS — see DEBUG NOTE above.
             const now = new Date();
             const firstDayOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
             const newThisMonth = guestUsers.filter((u: User) => new Date(u.created_at) >= firstDayOfMonth).length;
@@ -198,7 +182,7 @@ export default function Guests() {
                 : 0;
 
             setStats({
-                total: paginatedData.total, // server-side total (accurate across all pages)
+                total: paginatedData.total,
                 active: guestUsers.filter((u: User) => u.is_active).length,
                 inactive: guestUsers.filter((u: User) => !u.is_active).length,
                 verified: guestUsers.filter((u: User) => u.email_verified_at).length,
@@ -207,8 +191,6 @@ export default function Guests() {
                 totalRevenue,
             });
         } catch (err: any) {
-            // DEBUG: log full error object to console — message.error only shows
-            // the user-facing string, so check console for status code / payload.
             console.error("[Guests] fetchUsers failed:", err);
             message.error(err.response?.data?.message || "Failed to load guests");
         } finally {
@@ -218,10 +200,6 @@ export default function Guests() {
     };
 
     const handleViewGuest = (user: User) => {
-        // Passing `user` via router state avoids an extra fetch on the details
-        // page, but means that page falls back to nothing if opened directly
-        // via URL / refresh. Check `Guestdetailmodal` / details page for its
-        // own fetch-by-id fallback if `state.user` is undefined.
         navigate(`/guests/${user.id}`, { state: { user } });
     };
 
@@ -255,9 +233,6 @@ export default function Guests() {
         return () => clearTimeout(t);
     }, [search]);
 
-    // IMPORTANT: this effect re-fetches on every filter/sort/page change.
-    // If you add a new filter state, add it to this dependency array too,
-    // or the new filter will silently do nothing until another field changes.
     useEffect(() => {
         fetchUsers();
     }, [debouncedSearch, currentPage, statusFilter, verificationFilter, sortBy]);
@@ -354,7 +329,7 @@ export default function Guests() {
             key: "status",
             width: 110,
             align: "center",
-            render: (_, record) => <StatusPill active={record.is_active} />,
+            render: (_, record) => <StatusPill active={record.is_active ?? false} />,
         },
         {
             title: "Joined",
@@ -444,7 +419,6 @@ export default function Guests() {
                             Refresh
                         </button>
                         <button
-                            // TODO: not yet wired to a real export endpoint — currently a no-op.
                             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-600 hover:bg-slate-50 hover:border-slate-300 transition-all shadow-sm"
                         >
                             <ExportOutlined />
@@ -532,7 +506,6 @@ export default function Guests() {
                 />
                 <StatCard
                     title="New This Month"
-                    // ⚠️ current-page-only — see DEBUG NOTE in fetchUsers()
                     value={stats.newThisMonth}
                     subtitle="Current page only"
                     icon={<RiseOutlined className="text-xl text-violet-600" />}
@@ -545,7 +518,6 @@ export default function Guests() {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
                 <StatCard
                     title="Total Revenue"
-                    // ⚠️ current-page-only — see DEBUG NOTE in fetchUsers()
                     value={`₱${stats.totalRevenue.toLocaleString()}`}
                     subtitle="Current page only"
                     icon={<CreditCardOutlined className="text-xl text-emerald-600" />}
@@ -570,40 +542,41 @@ export default function Guests() {
                 />
             </div>
 
-            {/* ── Search ──────────────────────────────────────── */}
-            <div className="mb-5 flex justify-end">
-                <div className="relative">
-                    <div className="absolute inset-y-0 left-3.5 flex items-center pointer-events-none">
-                        <SearchOutlined className="text-slate-400 text-base" />
-                        <div className="mx-3 h-5 border-l border-slate-300" />
-                    </div>
-                    <input
-                        type="text"
-                        value={search}
-                        onChange={(e) => { setSearch(e.target.value); setCurrentPage(1); }}
-                        placeholder="Search by name, email, or contact..."
-                        className="w-[400px] pl-12 pr-4 py-3 bg-white border border-slate-200 rounded-2xl text-sm text-slate-700 placeholder-slate-400 shadow-sm outline-none transition-all
-                        focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
-                    />
-                    {search && (
-                        <button
-                            onClick={() => setSearch("")}
-                            className="absolute inset-y-0 right-3.5 flex items-center text-slate-400 hover:text-slate-600"
-                        >
-                            <CloseOutlined className="text-xs" />
-                        </button>
-                    )}
-                </div>
-            </div>
-
             {/* ── Table Card ──────────────────────────────────── */}
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-                    <h2 className="text-base font-semibold text-slate-800 m-0">Guest List</h2>
-                    <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-600">
-                        {total} records
-                    </span>
+                
+                {/* Table Header + Integrated Search */}
+                <div className="px-6 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex items-center gap-3">
+                        <h2 className="text-base font-semibold text-slate-800 m-0">Guest List</h2>
+                        <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-600">
+                            {total} records
+                        </span>
+                    </div>
+                    
+                    <div className="relative">
+                        <div className="absolute inset-y-0 left-3 flex items-center pointer-events-none">
+                            <SearchOutlined className="text-slate-400 text-sm" />
+                        </div>
+                        <input
+                            type="text"
+                            value={search}
+                            onChange={(e) => { setSearch(e.target.value); setCurrentPage(1); }}
+                            placeholder="Search by name, email, or contact..."
+                            className="w-[280px] pl-9 pr-8 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-700 placeholder-slate-400 outline-none transition-all
+                            focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-500/20"
+                        />
+                        {search && (
+                            <button
+                                onClick={() => setSearch("")}
+                                className="absolute inset-y-0 right-2.5 flex items-center text-slate-400 hover:text-slate-600"
+                            >
+                                <CloseOutlined className="text-[10px]" />
+                            </button>
+                        )}
+                    </div>
                 </div>
+
                 <Spin spinning={loading}>
                     <Table
                         columns={columns}
@@ -619,8 +592,6 @@ export default function Guests() {
                             showQuickJumper: true,
                             showTotal: (t, r) => `${r[0]}–${r[1]} of ${t} guests`,
                             onChange: (page) => setCurrentPage(page),
-                            // NOTE: changing page size resets to page 1 — intentional,
-                            // otherwise currentPage could point past the new last page.
                             onShowSizeChange: (_, size) => { setPerPage(size); setCurrentPage(1); },
                         }}
                         locale={{
@@ -733,10 +704,14 @@ export default function Guests() {
 
             {/* ── Table style overrides ─────────────────────────── */}
             <style>{`
-                .users-table .ant-table {
-                    font-size: 14px;
-                }
-                .users-table .ant-table-thead > tr > th {
+                .guests-table .ant-table { font-size: 14px; }
+
+                /* FIX: Remove empty measurement row and body spacing */
+                .guests-table .ant-table-measure-row { display: none !important; }
+                .guests-table .ant-table-body { margin: 0 !important; padding: 0 !important; }
+                .guests-table .ant-table-container { border: none !important; }
+
+                .guests-table .ant-table-thead > tr > th {
                     background: #f8fafc !important;
                     color: #64748b !important;
                     font-weight: 600 !important;
@@ -746,18 +721,22 @@ export default function Guests() {
                     border-bottom: 1px solid #e2e8f0 !important;
                     padding: 12px 16px !important;
                 }
-                .users-table .ant-table-tbody > tr > td {
+                
+                .guests-table .ant-table-tbody > tr > td {
                     border-bottom: 1px solid #f1f5f9 !important;
                     padding: 14px 16px !important;
                     vertical-align: middle;
                 }
-                .users-table .ant-table-tbody > tr:hover > td {
+                
+                .guests-table .ant-table-tbody > tr:hover > td {
                     background: #f8fafc !important;
                 }
-                .users-table .ant-table-tbody > tr:last-child > td {
+                
+                .guests-table .ant-table-tbody > tr:last-child > td {
                     border-bottom: none !important;
                 }
-                .users-table .ant-pagination {
+                
+                .guests-table .ant-pagination {
                     padding: 16px 20px !important;
                     margin: 0 !important;
                     border-top: 1px solid #f1f5f9;
@@ -771,11 +750,6 @@ export default function Guests() {
                     border-bottom: 1px solid #f1f5f9 !important;
                     padding-bottom: 16px !important;
                     margin-bottom: 0 !important;
-                }
-                .ant-form-item-label > label {
-                    font-size: 13px !important;
-                    font-weight: 600 !important;
-                    color: #475569 !important;
                 }
                 .ant-input, .ant-input-password, .ant-select-selector {
                     border-radius: 10px !important;

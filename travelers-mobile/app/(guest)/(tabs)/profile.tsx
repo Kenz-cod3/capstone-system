@@ -29,7 +29,7 @@ export default function Profile() {
   const [logoutLoading, setLogoutLoading] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const router = useRouter();
-  const { logout } = useAuthStore();
+  const { logout, updateUser } = useAuthStore();
   const insets = useSafeAreaInsets();
   const isFirstLoad = useRef(true);
 
@@ -131,9 +131,19 @@ export default function Profile() {
   //   );
   // };
 
-  const handleProfileUpdate = () => {
-    setRefreshKey((prev) => prev + 1);
-    fetchUser(true); // Refresh data when profile is updated
+  const handleProfileUpdate = async () => {
+    try {
+      const res = await api.get("/user");
+
+      // Update the Profile screen
+      setUser(res.data);
+
+      // Update the global user data
+      // This automatically updates the Home header
+      await updateUser(res.data);
+    } catch (error) {
+      console.log("Failed to refresh profile:", error);
+    }
   };
 
   // Only show loading on first load
@@ -203,6 +213,7 @@ export default function Profile() {
               className="absolute rounded-full border border-white/5"
               style={{ width: 260, height: 260, top: -60, right: -60 }}
             />
+
             <View
               className="absolute rounded-full border border-white/5"
               style={{ width: 160, height: 160, top: -10, right: -10 }}
@@ -210,17 +221,13 @@ export default function Profile() {
 
             {/* Top row */}
             <View className="flex-row justify-between items-center mb-8">
-              <View className="flex-row items-center gap-2">
-                <View className="w-8 h-8 rounded-full bg-[#c9a96e]/20 border border-[#c9a96e]/40 justify-center items-center">
-                  <Text
-                    className="text-[#c9a96e] text-xs font-bold"
-                    style={{ fontFamily: "Georgia" }}
-                  >
-                    L
-                  </Text>
-                </View>
-                <Text className="text-white/50 text-xs tracking-widest uppercase">
-                  Inn
+              {/* User initial only */}
+              <View className="w-8 h-8 rounded-full bg-[#c9a96e]/20 border border-[#c9a96e]/40 justify-center items-center">
+                <Text
+                  className="text-[#c9a96e] text-xs font-bold"
+                  style={{ fontFamily: "Georgia" }}
+                >
+                  {user?.first_name?.trim()?.charAt(0)?.toUpperCase() || "G"}
                 </Text>
               </View>
 

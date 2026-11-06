@@ -13,16 +13,18 @@ type AuthState = {
   loadAuth: () => Promise<void>;
   logout: () => Promise<void>;
   setInactive: (value: boolean) => Promise<void>;
-
-  // ✅ NEW
   updateUser: (user: any) => Promise<void>;
 };
 
-export const useAuthStore = create<AuthState>((set) => ({
+export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   token: null,
   isLoaded: false,
   inactive: false,
+
+  // =====================================================
+  // SET AUTH
+  // =====================================================
 
   setAuth: async (user, token) => {
     await AsyncStorage.setItem("auth", JSON.stringify({ user, token }));
@@ -34,83 +36,98 @@ export const useAuthStore = create<AuthState>((set) => ({
       user,
       token,
       inactive: false,
+      isLoaded: true,
     });
   },
 
+  // =====================================================
+  // LOAD AUTH
+  // =====================================================
+
   loadAuth: async () => {
-    console.log("🚀 loadAuth START");
-
-    const stored = await AsyncStorage.getItem("auth");
-    const inactiveStored = await AsyncStorage.getItem("inactive");
-
-    console.log("📦 stored:", stored);
-    console.log("📦 inactiveStored:", inactiveStored);
-
-    if (!stored) {
-      console.log("❌ walang stored auth");
-
-      set({
-        isLoaded: true,
-      });
-
-      return;
-    }
-
-    const { user, token } = JSON.parse(stored);
-
-    if (token) {
-      await setToken(token);
-    }
-
     try {
-      console.log("🌐 mag-fetch ng user status...");
+      console.log("🚀 loadAuth START");
 
-      const res = await api.get("/user/status");
+      const stored = await AsyncStorage.getItem("auth");
+      const inactiveStored = await AsyncStorage.getItem("inactive");
 
-      console.log("🌐 response:", JSON.stringify(res.data));
-
-      console.log("🌐 is_active:", res.data.is_active);
-
-      const isInactive = !res.data.is_active;
-
-      await AsyncStorage.setItem("inactive", String(isInactive));
-
-      set({
-        user: {
-          ...user,
-          is_active: res.data.is_active,
-        },
-        token,
-        isLoaded: true,
-        inactive: isInactive,
-      });
-    } catch (e: any) {
-      console.log("❌ fetch error:", e?.response?.status, e?.message);
-
-      // If the token is invalid, clear everything
-      if (e?.response?.status === 401) {
-        console.log("🔑 Invalid token. Logging out...");
-
-        await AsyncStorage.removeItem("auth");
-        await AsyncStorage.removeItem("inactive");
-        await clearToken();
-
+      if (!stored) {
         set({
           user: null,
           token: null,
           inactive: false,
           isLoaded: true,
         });
-
         return;
       }
 
-      // If it's only a network problem,
-      // keep the cached login
+      const { user: storedUser, token } = JSON.parse(stored);
+
+      if (token) {
+        await setToken(token);
+      }
+
+      try {
+        const res = await api.get("/user/status");
+
+        const isInactive = !res.data.is_active;
+
+        await AsyncStorage.setItem("inactive", String(isInactive));
+
+        const updatedUser = {
+          ...storedUser,
+          is_active: res.data.is_active,
+        };
+
+        await AsyncStorage.setItem(
+          "auth",
+          JSON.stringify({
+            user: updatedUser,
+            token,
+          }),
+        );
+
+        set({
+          user: updatedUser,
+          token,
+          isLoaded: true,
+          inactive: isInactive,
+        });
+      } catch (error: any) {
+        console.log(
+          "❌ User status fetch error:",
+          error?.response?.status,
+          error?.message,
+        );
+
+        // Clear authentication only if the token is invalid.
+        if (error?.response?.status === 401) {
+          await AsyncStorage.removeItem("auth");
+          await AsyncStorage.removeItem("inactive");
+          await clearToken();
+
+          set({
+            user: null,
+            token: null,
+            inactive: false,
+            isLoaded: true,
+          });
+
+          return;
+        }
+
+        // Keep cached authentication if the network is unavailable.
+        set({
+          user: storedUser,
+          token,
+          inactive: inactiveStored === "true",
+          isLoaded: true,
+        });
+      }
+    } catch (error) {
+      console.log("❌ loadAuth error:", error);
+
       set({
-        user,
-        token,
-        inactive: inactiveStored === "true",
         isLoaded: true,
       });
     }
@@ -120,29 +137,39 @@ export const useAuthStore = create<AuthState>((set) => ({
   // UPDATE USER
   // =====================================================
 
-  updateUser: async (user) => {
-    const stored = await AsyncStorage.getItem("auth");
+  updateUser: async (updatedUser) => {
+    const currentUser = get().user;
+    const currentToken = get().token;
 
-    if (stored) {
-      const { token } = JSON.parse(stored);
+    // Merge the new fields instead of replacing the whole user.
+    const mergedUser = {
+      ...currentUser,
+      ...updatedUser,
+    };
 
+    // Update Zustand immediately so subscribed screens re-render.
+    set({
+      user: mergedUser,
+    });
+
+    try {
+      const stored = await AsyncStorage.getItem("auth");
+
+      const storedAuth = stored ? JSON.parse(stored) : {};
+
+      const token = currentToken ?? storedAuth.token ?? null;
+
+      // Persist the updated user without losing the existing token.
       await AsyncStorage.setItem(
         "auth",
         JSON.stringify({
-          user,
+          ...storedAuth,
+          user: mergedUser,
           token,
         }),
       );
-
-      set({
-        user,
-        token,
-      });
-    } else {
-      // Fallback in case auth storage is missing
-      set({
-        user,
-      });
+    } catch (error) {
+      console.log("❌ Failed to persist updated user:", error);
     }
   },
 
@@ -159,6 +186,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       user: null,
       token: null,
       inactive: false,
+      isLoaded: true,
     });
   },
 
@@ -169,9 +197,8 @@ export const useAuthStore = create<AuthState>((set) => ({
   setInactive: async (value) => {
     await AsyncStorage.setItem("inactive", String(value));
 
-    set((state) => ({
-      ...state,
+    set({
       inactive: value,
-    }));
+    });
   },
 }));

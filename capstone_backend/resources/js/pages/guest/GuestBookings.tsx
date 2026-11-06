@@ -73,6 +73,7 @@ interface BookingRecord {
         image_url?: string | null;
     }[];
     payments?: Payment[];
+    histories?: { id?: number; new_status?: string; changed_at?: string }[];
 }
 
 // Same status set as the mobile app's STATUS_CONFIG.
@@ -87,9 +88,9 @@ const STATUS_CONFIG: Record<
         label: "Pending",
     },
     confirmed: {
-        bg: "bg-blue-100",
-        text: "text-blue-700",
-        dot: "bg-blue-500",
+        bg: "bg-green-100",
+        text: "text-green-700",
+        dot: "bg-green-500",
         label: "Confirmed",
     },
     checked_in: {
@@ -173,6 +174,50 @@ const BOOKINGS_CACHE_TTL = 60 * 1000; // 1 minute
 
 const cacheKey = (filter: FilterType, page: number) => `${filter}:${page}`;
 
+// ── Waiting-time helpers (kept in this file) ──
+const CONFIRM_WITHIN_MINUTES = 15; // palitan base sa realistic na response ng staff
+
+const formatAgo = (ms: number) => {
+    const mins = Math.floor(Math.max(0, ms) / 60000);
+    if (mins < 1) return "just now";
+    if (mins < 60) return `${mins} min ago`;
+    const h = Math.floor(mins / 60);
+    return `${h}h ${mins % 60}m ago`;
+};
+
+const formatDuration = (ms: number) => {
+    const mins = Math.max(1, Math.round(ms / 60000));
+    if (mins < 60) return `${mins} minute${mins > 1 ? "s" : ""}`;
+    const h = Math.floor(mins / 60);
+    return `${h}h ${mins % 60}m`;
+};
+
+const getPaidPayment = (b: BookingRecord) =>
+    b.payments?.find(
+        (p) =>
+            String(p?.payment_status || "")
+                .toLowerCase()
+                .trim() === "paid",
+    );
+
+// Pending booking that already has a paid payment = waiting for staff
+const isAwaitingConfirmation = (b: BookingRecord) => {
+    const raw = String(
+        b.booked_rooms?.[0]?.status || b.booking_status || "pending",
+    )
+        .toLowerCase()
+        .trim()
+        .replace(/[\s-]+/g, "_");
+    return raw === "pending" && !!getPaidPayment(b);
+};
+
+const AWAITING_CFG = {
+    bg: "bg-amber-100",
+    text: "text-amber-700",
+    dot: "bg-amber-500",
+    label: "Awaiting Confirmation",
+};
+
 export default function GuestBookings() {
     const navigate = useNavigate();
     const [filter, setFilter] = useState<FilterType>("active");
@@ -195,6 +240,13 @@ export default function GuestBookings() {
     const [page, setPage] = useState(1);
     const [lastPage, setLastPage] = useState(() => initialEntry?.lastPage ?? 1);
     const [cancellingId, setCancellingId] = useState<number | null>(null);
+    const [now, setNow] = useState(Date.now());
+
+    // Update "Paid X ago" every 30s
+    useEffect(() => {
+        const t = setInterval(() => setNow(Date.now()), 30000);
+        return () => clearInterval(t);
+    }, []);
 
     const fetchBookings = async (
         currentPage = 1,
@@ -268,6 +320,14 @@ export default function GuestBookings() {
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [filter, page]);
+
+    // Silent refresh every 10s while a paid booking awaits confirmation
+    useEffect(() => {
+        if (!data.some(isAwaitingConfirmation)) return;
+        const t = setInterval(() => fetchBookings(page, false, true), 10000);
+        return () => clearInterval(t);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [data, page, filter]);
 
     const getStatus = (item: BookingRecord) =>
         (item.booked_rooms?.[0]?.status || item.booking_status || "pending")
@@ -489,7 +549,10 @@ export default function GuestBookings() {
                     <div className="space-y-4">
                         {filteredBookings.map((item) => {
                             const status = getStatus(item);
-                            const s = STATUS_CONFIG[status] ?? {
+                            const awaiting = isAwaitingConfirmation(item);
+                            const s = (awaiting
+                                ? AWAITING_CFG
+                                : STATUS_CONFIG[status]) ?? {
                                 bg: "bg-gray-100",
                                 text: "text-gray-700",
                                 dot: "bg-gray-400",
@@ -522,6 +585,22 @@ export default function GuestBookings() {
 
                             const isPending = status === "pending";
                             const shouldPay = needsPayment(item);
+
+                            const paid = getPaidPayment(item);
+                            const paidAt = paid?.payment_date
+                                ? new Date(paid.payment_date).getTime()
+                                : null;
+                            const waitedMs = paidAt ? now - paidAt : 0;
+                            const overExpected =
+                                waitedMs > CONFIRM_WITHIN_MINUTES * 60 * 1000;
+                            const confirmedAtStr = item.histories?.find(
+                                (h) => h.new_status === "confirmed",
+                            )?.changed_at;
+                            const confirmDurationMs =
+                                paidAt && confirmedAtStr
+                                    ? new Date(confirmedAtStr).getTime() -
+                                      paidAt
+                                    : null;
 
                             return (
                                 <div
@@ -575,6 +654,72 @@ export default function GuestBookings() {
                                                     {item.booking_reference}
                                                 </p>
                                             )}
+
+                                            {/* Awaiting staff confirmation (paid, still pending) */}
+                                            {awaiting && (
+                                                <div className="mb-3 rounded-xl border border-amber-100 bg-amber-50 px-4 py-3 flex items-start gap-3">
+                                                    <Loader2 className="w-4 h-4 text-amber-600 animate-spin shrink-0 mt-0.5" />
+                                                    <div>
+                                                        <p className="text-sm font-semibold text-amber-800">
+                                                            Payment received.
+                                                            Waiting for staff
+                                                            confirmation.
+                                                        </p>
+                                                        <p className="text-xs text-amber-700 mt-0.5">
+                                                            Our staff will
+                                                            confirm your booking
+                                                            within{" "}
+                                                            <span className="font-semibold">
+                                                                {
+                                                                    CONFIRM_WITHIN_MINUTES
+                                                                }{" "}
+                                                                minutes
+                                                            </span>
+                                                            . Paid{" "}
+                                                            {formatAgo(
+                                                                waitedMs,
+                                                            )}
+                                                            .
+                                                        </p>
+                                                        {overExpected && (
+                                                            <p className="text-xs font-medium text-amber-800 mt-1">
+                                                                This is taking
+                                                                longer than
+                                                                usual. Please
+                                                                contact our
+                                                                support team.
+                                                            </p>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            )}
+
+                                            {/* Confirmed — show how long it took */}
+                                            {status === "confirmed" &&
+                                                confirmDurationMs !== null && (
+                                                    <div className="mb-3 rounded-xl border border-green-100 bg-green-50 px-4 py-3">
+                                                        <p className="text-sm font-medium text-green-700">
+                                                            Your booking was
+                                                            confirmed{" "}
+                                                            {formatDuration(
+                                                                confirmDurationMs,
+                                                            )}{" "}
+                                                            after payment. See
+                                                            you soon!
+                                                        </p>
+                                                    </div>
+                                                )}
+
+                                            {/* Unpaid pending */}
+                                            {!awaiting &&
+                                                status === "pending" && (
+                                                    <div className="mb-3 rounded-xl border border-gray-100 bg-gray-50 px-4 py-3">
+                                                        <p className="text-sm text-gray-600">
+                                                            We haven't received
+                                                            your payment yet.
+                                                        </p>
+                                                    </div>
+                                                )}
 
                                             <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5 text-sm text-gray-600 mb-2.5">
                                                 <div className="flex items-center gap-2">
@@ -664,7 +809,7 @@ export default function GuestBookings() {
                                                 </button>
                                             )}
 
-                                            {/* Cancel — pending only */}
+                                            {/* Cancel — pending only (paid ones can still cancel for refund) */}
                                             {isPending && (
                                                 <button
                                                     onClick={() =>

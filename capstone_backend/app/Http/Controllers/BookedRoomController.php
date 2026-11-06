@@ -19,6 +19,9 @@ use Illuminate\Support\Facades\Log;
 
 class BookedRoomController extends Controller
 {
+    // Hindi pa sisingilin ng late checkout fee hangga't hindi lumalagpas ng 1 oras
+    private const LATE_CHECKOUT_GRACE_MINUTES = 60;
+
     public function index(Request $request)
     {
         $perPage = $request->per_page ?? 10;
@@ -309,6 +312,23 @@ class BookedRoomController extends Controller
         ], 201);
     }
 
+    // Before the cutoff time -> regular room rate (base_price).
+    // At/after the cutoff but before standard check-in -> flat early_checkin_fee.
+    private function earlyCheckinFee($roomType, Carbon $at): float
+    {
+        if (!$roomType) {
+            return 0;
+        }
+
+        $cutoffTime = substr((string) ($roomType->early_checkin_cutoff_time ?: '09:00'), 0, 5);
+
+        $cutoff = Carbon::parse($at->toDateString() . ' ' . $cutoffTime);
+
+        return $at->lt($cutoff)
+            ? (float) $roomType->base_price
+            : (float) ($roomType->early_checkin_fee ?? 0);
+    }
+
     // "Room 101 (Oct 05, 2026 - Oct 07, 2026)" or "Room 101 (Oct 05, 2026 - Short stay)"
     private function roomStaySummary($bookedRoom): string
     {
@@ -543,7 +563,11 @@ class BookedRoomController extends Controller
 
                         $roomType = $bookedRoom->room?->roomType;
 
-                        $earlyFee = (float) ($roomType?->early_checkin_fee ?? 0);
+                        $scheduledDay = Carbon::parse($bookedRoom->check_in_date)->startOfDay();
+
+                        $earlyFee = ($bookedRoom->stay_type !== 'short_stay' && now()->startOfDay()->lt($scheduledDay))
+                            ? (float) ($roomType?->base_price ?? 0)
+                            : $this->earlyCheckinFee($roomType, now());
                         $standardTime = $roomType?->standard_checkin_time ?? '14:00';
                         $checkoutTime = $roomType?->overnight_checkout_time ?? '11:00';
 
@@ -662,14 +686,29 @@ class BookedRoomController extends Controller
 
                         $roomType = $bookedRoom->room?->roomType;
 
-                        if (
-                            $bookedRoom->expected_checkout_at &&
-                            now()->gt($bookedRoom->expected_checkout_at)
-                        ) {
+                        $expectedCheckout = $bookedRoom->expected_checkout_at
+                            ? Carbon::parse($bookedRoom->expected_checkout_at)
+                            : null;
+
+                        $isPastExpected = $expectedCheckout && now()->gt($expectedCheckout);
+
+                        $isPastGrace = $expectedCheckout && now()->gt(
+                            $expectedCheckout->copy()->addMinutes(self::LATE_CHECKOUT_GRACE_MINUTES)
+                        );
+
+                        if ($isPastGrace) {
+                            // Lampas na ng 1 hour -> may fee
+                            $fee = (float) ($roomType?->late_checkout_fee ?? 0);
+
                             $bookedRoom->is_late_checkout = true;
-                            $bookedRoom->late_checkout_fee = $roomType?->late_checkout_fee ?? 0;
+                            $bookedRoom->late_checkout_fee = $fee;
                             $bookedRoom->checkout_status = 'overdue';
-                            $bookedRoom->subtotal += $roomType?->late_checkout_fee ?? 0;
+                            $bookedRoom->subtotal += $fee;
+                        } elseif ($isPastExpected) {
+                            // Lampas sa expected pero wala pang 1 hour -> walang fee
+                            $bookedRoom->is_late_checkout = false;
+                            $bookedRoom->late_checkout_fee = 0;
+                            $bookedRoom->checkout_status = 'overdue';
                         } else {
                             $bookedRoom->is_late_checkout = false;
                             $bookedRoom->late_checkout_fee = 0;

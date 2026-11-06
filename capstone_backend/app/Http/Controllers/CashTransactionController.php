@@ -32,7 +32,7 @@ class CashTransactionController extends Controller
             'amount' => 'required|numeric|min:1',
             'category_id' => 'required|exists:cash_categories,id',
             'recorded_by' => 'nullable|exists:users,id',
-            'description' => 'nullable|string'
+            'description' => 'nullable|string|max:255',
         ]);
 
         // AUTO SHIFT
@@ -88,6 +88,7 @@ class CashTransactionController extends Controller
             'amount' => 'required|numeric|min:1',
             'category_id' => 'required|exists:cash_categories,id',
             'recorded_by' => 'nullable|exists:users,id',
+            'description' => 'nullable|string|max:255',
         ]);
 
         $transaction = CashTransaction::findOrFail($id);
@@ -97,6 +98,7 @@ class CashTransactionController extends Controller
             'amount' => $request->amount,
             'category_id' => $request->category_id,
             'recorded_by' => $request->recorded_by ?? $transaction->recorded_by,
+            'description' => $request->description ?? $transaction->description,
         ]);
 
         // RECALCULATE expected_cash AFTER UPDATE
@@ -126,7 +128,7 @@ class CashTransactionController extends Controller
         ]);
     }
 
-    // 🗑 DELETE
+    // DELETE
     public function destroy($id)
     {
         $transaction = CashTransaction::findOrFail($id);
