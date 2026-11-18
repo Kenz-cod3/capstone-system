@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from "react";
+import { useState, useCallback, useRef, useEffect } from "react";
 import {
   View,
   Text,
@@ -9,6 +9,9 @@ import {
   StatusBar,
   ScrollView,
   RefreshControl,
+  Animated,
+  Easing,
+  Modal,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -26,6 +29,31 @@ export default function Profile() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
+  const [showSuccessNotification, setShowSuccessNotification] =
+  useState(false);
+
+const notificationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+useEffect(() => {
+  if (!showSuccessNotification) return;
+
+  notificationTimer.current = setTimeout(() => {
+    setShowSuccessNotification(false);
+  }, 3000);
+
+  return () => {
+    if (notificationTimer.current) {
+      clearTimeout(notificationTimer.current);
+    }
+  };
+}, [showSuccessNotification]);
+
+  // Success animation
+  const successCircleScale = useRef(new Animated.Value(0)).current;
+  const successGlowScale = useRef(new Animated.Value(0.7)).current;
+  const successGlowOpacity = useRef(new Animated.Value(0)).current;
+  const checkScale = useRef(new Animated.Value(0.35)).current;
+  const checkOpacity = useRef(new Animated.Value(0)).current;
   const [logoutLoading, setLogoutLoading] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const router = useRouter();
@@ -42,6 +70,56 @@ export default function Profile() {
       }
     }, []),
   );
+
+  useEffect(() => {
+    if (!showSuccessNotification) return;
+
+    successCircleScale.setValue(0);
+    successGlowScale.setValue(0.7);
+    successGlowOpacity.setValue(0.55);
+    checkScale.setValue(0.35);
+    checkOpacity.setValue(0);
+
+    Animated.parallel([
+      Animated.spring(successCircleScale, {
+        toValue: 1,
+        friction: 5,
+        tension: 90,
+        useNativeDriver: true,
+      }),
+
+      Animated.sequence([
+        Animated.timing(successGlowScale, {
+          toValue: 1.35,
+          duration: 650,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(successGlowOpacity, {
+          toValue: 0,
+          duration: 350,
+          useNativeDriver: true,
+        }),
+      ]),
+
+      Animated.sequence([
+        Animated.delay(180),
+        Animated.parallel([
+          Animated.spring(checkScale, {
+            toValue: 1,
+            friction: 4,
+            tension: 120,
+            useNativeDriver: true,
+          }),
+          Animated.timing(checkOpacity, {
+            toValue: 1,
+            duration: 220,
+            useNativeDriver: true,
+          }),
+        ]),
+      ]),
+    ]).start();
+  }, [showSuccessNotification]);
 
   // Separate refresh function for pull-to-refresh
   const onRefresh = useCallback(async () => {
@@ -97,54 +175,44 @@ export default function Profile() {
     ]);
   };
 
-  // const handleLogout = async () => {
+  const formatMemberSince = (date?: string) => {
+  if (!date) return "N/A";
 
-  //   // WEB
-  //   if (typeof window !== "undefined") {
+  const parsedDate = new Date(date);
 
-  //     const confirmed = window.confirm(
-  //       "Are you sure you want to sign out?"
-  //     );
+  if (isNaN(parsedDate.getTime())) return "N/A";
 
-  //     if (!confirmed) return;
+  return parsedDate.toLocaleDateString("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+  });
+};
 
-  //     await logout();
-  //     router.replace("/auth/login");
-  //     return;
-  //   }
+const handleProfileUpdate = async (updatedUser?: any) => {
+  try {
+    const res = await api.get("/user");
 
-  //   // MOBILE
-  //   Alert.alert(
-  //     "Sign Out",
-  //     "Are you sure you want to sign out?",
-  //     [
-  //       { text: "Cancel", style: "cancel" },
-  //       {
-  //         text: "Sign Out",
-  //         style: "destructive",
-  //         onPress: async () => {
-  //           await logout();
-  //           router.replace("/auth/login");
-  //         },
-  //       },
-  //     ]
-  //   );
-  // };
+    setUser(res.data);
+    await updateUser(res.data);
 
-  const handleProfileUpdate = async () => {
-    try {
-      const res = await api.get("/user");
+  } catch (error) {
+    console.log("Failed to refresh profile:", error);
 
-      // Update the Profile screen
-      setUser(res.data);
-
-      // Update the global user data
-      // This automatically updates the Home header
-      await updateUser(res.data);
-    } catch (error) {
-      console.log("Failed to refresh profile:", error);
+    if (updatedUser) {
+      setUser(updatedUser);
+      await updateUser(updatedUser);
     }
-  };
+  }
+
+  // Close Edit Profile after refreshing
+  setShowEditModal(false);
+
+  // Wait for the modal closing animation
+  setTimeout(() => {
+    setShowSuccessNotification(true);
+  }, 350);
+};
 
   // Only show loading on first load
   if (loading && !user) {
@@ -283,84 +351,222 @@ export default function Profile() {
             />
           </View>
 
-          {/* ── PERSONAL INFORMATION ── */}
-          <View className="px-6 mt-8">
-            <Text className="text-[#1a4a35]/40 text-[10px] tracking-[3px] uppercase mb-4">
-              Personal Information
-            </Text>
+          
+{/* ── CONTACT INFORMATION ── */}
+<View className="px-6 mt-8">
+  <View
+    style={{
+      backgroundColor: "#FFFDF8",
+      borderRadius: 22,
+      borderWidth: 1,
+      borderColor: "#E9E5DA",
+      overflow: "hidden",
+      shadowColor: "#1A4A35",
+      shadowOffset: { width: 0, height: 3 },
+      shadowOpacity: 0.09,
+      shadowRadius: 6,
+      elevation: 3,
+    }}
+  >
+    {/* CARD HEADER */}
+    <View className="flex-row items-center px-5 pt-5 pb-3">
+      <View
+        style={{
+          width: 40,
+          height: 40,
+          borderRadius: 20,
+          backgroundColor: "#E5F3EC",
+          alignItems: "center",
+          justifyContent: "center",
+          marginRight: 12,
+        }}
+      >
+        <Ionicons
+          name="person-outline"
+          size={21}
+          color="#399B7C"
+        />
+      </View>
 
-            <View className="bg-white rounded-2xl border border-[#1a4a35]/06 overflow-hidden">
-              <InfoRow
-                icon="mail-outline"
-                label="Email"
-                value={user.email || "N/A"}
-                isLast={false}
-              />
-              <InfoRow
-                icon="call-outline"
-                label="Contact"
-                value={formatPHNumber(user.contact_number)}
-                isLast={false}
-              />
-              <InfoRow
-                icon="location-outline"
-                label="Address"
-                value={user.address || "N/A"}
-                isLast={true}
-              />
-            </View>
-          </View>
+      <Text className="text-[#1A4A35] text-base font-bold">
+        Contact Information
+      </Text>
+    </View>
 
-          {/* ── ACCOUNT ── */}
-          <View className="px-6 mt-6">
-            <Text className="text-[#1a4a35]/40 text-[10px] tracking-[3px] uppercase mb-4">
-              Account
-            </Text>
+    {/* EMAIL */}
+    <InfoRow
+      icon="mail"
+      label="Email Address"
+      value={user.email || "N/A"}
+      isLast={false}
+    />
 
-            <View className="bg-white rounded-2xl border border-[#1a4a35]/06 overflow-hidden">
-              <TouchableOpacity
-                onPress={() => setShowEditModal(true)}
-                activeOpacity={0.75}
-                className="flex-row items-center px-5 py-4 border-b border-[#1a4a35]/06"
-              >
-                <View className="w-8 h-8 rounded-full bg-[#1a4a35]/06 justify-center items-center mr-4">
-                  <Ionicons name="create-outline" size={15} color="#1a4a35" />
-                </View>
-                <Text className="flex-1 text-[#1a4a35] text-sm">
-                  Edit Profile
-                </Text>
-                <Ionicons
-                  name="chevron-forward"
-                  size={15}
-                  color="#1a4a35"
-                  style={{ opacity: 0.3 }}
-                />
-              </TouchableOpacity>
+    {/* PHONE */}
+    <InfoRow
+      icon="call-outline"
+      label="Phone Number"
+      value={formatPHNumber(user.contact_number)}
+      isLast={false}
+    />
 
-              <TouchableOpacity
-                onPress={() => setShowEditModal(true)}
-                activeOpacity={0.75}
-                className="flex-row items-center px-5 py-4"
-              >
-                <View className="w-8 h-8 rounded-full bg-[#1a4a35]/06 justify-center items-center mr-4">
-                  <Ionicons
-                    name="lock-closed-outline"
-                    size={15}
-                    color="#1a4a35"
-                  />
-                </View>
-                <Text className="flex-1 text-[#1a4a35] text-sm">
-                  Change Password
-                </Text>
-                <Ionicons
-                  name="chevron-forward"
-                  size={15}
-                  color="#1a4a35"
-                  style={{ opacity: 0.3 }}
-                />
-              </TouchableOpacity>
-            </View>
-          </View>
+    {/* ADDRESS */}
+    <InfoRow
+      icon="location-outline"
+      label="Address"
+      value={user.address || "N/A"}
+      isLast={false}
+    />
+
+    {/* MEMBER SINCE */}
+    <InfoRow
+      icon="calendar-outline"
+      label="Member Since"
+      value={formatMemberSince(user.created_at)}
+      isLast={true}
+    />
+  </View>
+</View>
+
+{/* ── ACCOUNT SETTINGS ── */}
+<View className="px-6 mt-5">
+  <View
+    style={{
+      backgroundColor: "#FFFDF8",
+      borderRadius: 22,
+      borderWidth: 1,
+      borderColor: "#E9E5DA",
+      overflow: "hidden",
+      shadowColor: "#1A4A35",
+      shadowOffset: { width: 0, height: 3 },
+      shadowOpacity: 0.09,
+      shadowRadius: 6,
+      elevation: 3,
+    }}
+  >
+    {/* CARD HEADER */}
+    <View className="flex-row items-center px-5 pt-5 pb-3">
+      <View
+        style={{
+          width: 40,
+          height: 40,
+          borderRadius: 20,
+          backgroundColor: "#E5F3EC",
+          alignItems: "center",
+          justifyContent: "center",
+          marginRight: 12,
+        }}
+      >
+        <Ionicons
+          name="settings-outline"
+          size={21}
+          color="#399B7C"
+        />
+      </View>
+
+      <Text className="text-[#1A4A35] text-base font-bold">
+        Account Settings
+      </Text>
+    </View>
+
+
+{/* EDIT PROFILE */}
+<TouchableOpacity
+  onPress={() => setShowEditModal(true)}
+  activeOpacity={0.75}
+  style={{
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 18,
+    paddingVertical: 15,
+    marginHorizontal: 5,
+  }}
+>
+  <View
+    style={{
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      backgroundColor: "#F0F2EC",
+      alignItems: "center",
+      justifyContent: "center",
+      marginRight: 14,
+    }}
+  >
+    <Ionicons
+      name="person-outline"
+      size={19}
+      color="#64746B"
+    />
+  </View>
+
+  <View className="flex-1">
+    <Text className="text-[#263B31] text-sm font-bold">
+      Edit Profile
+    </Text>
+
+    <Text className="text-[#89938D] text-xs mt-1">
+      Update your personal information
+    </Text>
+  </View>
+
+  <Ionicons
+    name="chevron-forward"
+    size={19}
+    color="#89938D"
+  />
+</TouchableOpacity>
+
+
+    {/* CHANGE PASSWORD */}
+    <TouchableOpacity
+      onPress={() => setShowEditModal(true)}
+      activeOpacity={0.75}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        paddingHorizontal: 18,
+        paddingVertical: 15,
+        marginHorizontal: 5,
+        borderTopWidth: 1,
+        borderTopColor: "#EAE7DE",
+      }}
+    >
+      <View
+        style={{
+          width: 40,
+          height: 40,
+          borderRadius: 20,
+          backgroundColor: "#F0F2EC",
+          alignItems: "center",
+          justifyContent: "center",
+          marginRight: 14,
+        }}
+      >
+        <Ionicons
+          name="lock-closed-outline"
+          size={19}
+          color="#64746B"
+        />
+      </View>
+
+      <View className="flex-1">
+        <Text className="text-[#263B31] text-sm font-bold">
+          Change Password
+        </Text>
+
+        <Text className="text-[#8A938C] text-xs mt-1">
+          Update your password
+        </Text>
+      </View>
+
+      <Ionicons
+        name="chevron-forward"
+        size={19}
+        color="#89938D"
+      />
+    </TouchableOpacity>
+  </View>
+</View>
 
           {/* ── SIGN OUT ── */}
           <View className="px-6 mt-6">
@@ -412,9 +618,109 @@ export default function Profile() {
         onUpdate={handleProfileUpdate}
         user={user}
       />
+
+      <Modal
+        visible={showSuccessNotification}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setShowSuccessNotification(false)}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: "rgba(13, 30, 23, 0.58)",
+            justifyContent: "center",
+            alignItems: "center",
+            paddingHorizontal: 26,
+          }}
+        >
+          <View
+            style={{
+              width: "100%",
+              maxWidth: 360,
+              backgroundColor: "#FAF8F3",
+              borderRadius: 26,
+              padding: 25,
+              alignItems: "center",
+            }}
+          >
+            {/* ANIMATED CHECKMARK */}
+            <View
+              style={{
+                width: 104,
+                height: 104,
+                alignItems: "center",
+                justifyContent: "center",
+                marginBottom: 22,
+              }}
+            >
+              <Animated.View
+                style={{
+                  position: "absolute",
+                  width: 92,
+                  height: 92,
+                  borderRadius: 46,
+                  backgroundColor: "rgba(119,190,150,0.28)",
+                  opacity: successGlowOpacity,
+                  transform: [{ scale: successGlowScale }],
+                }}
+              />
+
+              <Animated.View
+                style={{
+                  width: 82,
+                  height: 82,
+                  borderRadius: 41,
+                  backgroundColor: "#DDF1E4",
+                  borderWidth: 1,
+                  borderColor: "#B9DEC7",
+                  justifyContent: "center",
+                  alignItems: "center",
+                  transform: [{ scale: successCircleScale }],
+                }}
+              >
+                <Animated.View
+                  style={{
+                    opacity: checkOpacity,
+                    transform: [{ scale: checkScale }],
+                  }}
+                >
+                  <Ionicons name="checkmark" size={45} color="#1A6B45" />
+                </Animated.View>
+              </Animated.View>
+            </View>
+
+            <Text
+              style={{
+                color: "#1A4A35",
+                fontFamily: "Georgia",
+                fontSize: 23,
+                fontWeight: "700",
+                marginBottom: 9,
+              }}
+            >
+              Profile Updated!
+            </Text>
+
+            <Text
+              style={{
+                color: "rgba(26,74,53,0.68)",
+                fontSize: 14,
+                lineHeight: 21,
+                textAlign: "center",
+                marginBottom: 25,
+              }}
+            >
+              Your profile information has been successfully updated.
+            </Text>
+          </View>
+        </View>
+      </Modal>
     </>
   );
 }
+
 
 const InfoRow = ({
   icon,
@@ -428,18 +734,54 @@ const InfoRow = ({
   isLast: boolean;
 }) => (
   <View
-    className={`flex-row items-center px-5 py-4 ${
-      !isLast ? "border-b border-[#1a4a35]/06" : ""
-    }`}
+    style={{
+      flexDirection: "row",
+      alignItems: "center",
+      paddingHorizontal: 18,
+      paddingVertical: 13,
+      marginHorizontal: 5,
+      borderBottomWidth: isLast ? 0 : 1,
+      borderBottomColor: "#EAE7DE",
+    }}
   >
-    <View className="w-8 h-8 rounded-full bg-[#1a4a35]/06 justify-center items-center mr-4">
-      <Ionicons name={icon as any} size={15} color="#1a4a35" />
+    <View
+      style={{
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+        backgroundColor: "#F0F2EC",
+        justifyContent: "center",
+        alignItems: "center",
+        marginRight: 12,
+      }}
+    >
+      <Ionicons
+        name={icon as any}
+        size={18}
+        color="#64746B"
+      />
     </View>
-    <View className="flex-1">
-      <Text className="text-[#1a4a35]/40 text-[10px] tracking-widest uppercase mb-0.5">
+
+    <View style={{ flex: 1 }}>
+      <Text
+        style={{
+          color: "#929991",
+          fontSize: 11,
+          marginBottom: 4,
+        }}
+      >
         {label}
       </Text>
-      <Text className="text-[#1a4a35] text-sm">{value}</Text>
+
+      <Text
+        style={{
+          color: "#263B31",
+          fontSize: 13,
+          fontWeight: "600",
+        }}
+      >
+        {value}
+      </Text>
     </View>
   </View>
 );

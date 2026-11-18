@@ -10,7 +10,7 @@ import {
   Modal,
 } from "react-native";
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { InteractionManager } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { useRouter } from "expo-router";
@@ -21,6 +21,8 @@ import Svg, { Circle } from "react-native-svg";
 import api from "@/services/api";
 import { registerForPushNotificationsAsync } from "@/services/notifications";
 import { useAuthStore } from "@/store/authStore";
+
+import PageLoader from "@/components/PageLoader";
 
 import {
   Clock,
@@ -99,6 +101,9 @@ export default function Dashboard() {
   const [showAll, setShowAll] = useState(false);
   const [hasUnreadNotifications, setHasUnreadNotifications] = useState(true);
   const [openingNotifications, setOpeningNotifications] = useState(false);
+
+  // ✅ Prevent refetch + loader flash on every focus
+  const hasLoadedRef = useRef(false);
 
   const [stats, setStats] = useState({
     total: 0,
@@ -243,11 +248,16 @@ export default function Dashboard() {
 
   /* =======================================================
      REFRESH WHEN SCREEN IS FOCUSED
+     ✅ Only fetch the first time to avoid loader flash
   ======================================================= */
 
   useFocusEffect(
     useCallback(() => {
-      getTasks();
+      if (!hasLoadedRef.current) {
+        hasLoadedRef.current = true;
+        getTasks();
+      }
+
       checkNotificationStatus();
 
       const interval = setInterval(() => {
@@ -1200,6 +1210,7 @@ export default function Dashboard() {
       </View>
     </>
   );
+
   /* =======================================================
    MAIN
 ======================================================= */
@@ -1216,339 +1227,344 @@ export default function Dashboard() {
         backgroundColor="#0B3D2E"
         translucent={false}
       />
-      <FlatList
-        data={previewTasks}
-        keyExtractor={(item) => item.id.toString()}
-        renderItem={({ item }) => <RoomPreviewCard item={item} />}
-        ListHeaderComponent={<Header />}
-        contentContainerStyle={{
-          paddingBottom: 24,
-        }}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            colors={["#14966E"]}
-            tintColor="#14966E"
-          />
-        }
-        ListEmptyComponent={
-          loading ? null : (
-            <View
-              style={{
-                marginHorizontal: 20,
-                backgroundColor: "#FFFFFF",
-                borderRadius: 20,
-                padding: 28,
-                alignItems: "center",
-              }}
-            >
+
+      {/* =========================================================
+          FIRST-LOAD PAGE LOADER
+      ========================================================= */}
+      {loading && !refreshing ? (
+        <View
+          style={{
+            flex: 1,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <PageLoader label="Loading dashboard..." size={120} />
+        </View>
+      ) : (
+        <FlatList
+          data={previewTasks}
+          keyExtractor={(item) => item.id.toString()}
+          renderItem={({ item }) => <RoomPreviewCard item={item} />}
+          ListHeaderComponent={<Header />}
+          contentContainerStyle={{
+            paddingBottom: 24,
+          }}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              colors={["#14966E"]}
+              tintColor="#14966E"
+            />
+          }
+          ListEmptyComponent={
+            loading ? null : (
               <View
                 style={{
-                  width: 58,
-                  height: 58,
-                  borderRadius: 29,
-                  backgroundColor: "#EAF8F2",
-
+                  marginHorizontal: 20,
+                  backgroundColor: "#FFFFFF",
+                  borderRadius: 20,
+                  padding: 28,
                   alignItems: "center",
-                  justifyContent: "center",
-
-                  marginBottom: 12,
-                }}
-              >
-                <CheckCircle2 size={29} color="#14966E" strokeWidth={1.7} />
-              </View>
-
-              <Text
-                style={{
-                  fontSize: 18,
-                  fontWeight: "800",
-                  color: "#111827",
-                }}
-              >
-                All Clear!
-              </Text>
-
-              <Text
-                style={{
-                  fontSize: 12,
-                  color: "#9ca3af",
-                  textAlign: "center",
-                  marginTop: 5,
-                }}
-              >
-                No rooms need ongoing right now. Great work!
-              </Text>
-            </View>
-          )
-        }
-        ListFooterComponent={
-          <>
-            {/* =================================================
-                ATTENTION REQUIRED
-            ================================================= */}
-
-            {attentionTasks.length > 0 && (
-              <View
-                style={{
-                  marginTop: 5,
-                  marginBottom: 18,
                 }}
               >
                 <View
                   style={{
-                    paddingHorizontal: 20,
-                    marginBottom: 10,
+                    width: 58,
+                    height: 58,
+                    borderRadius: 29,
+                    backgroundColor: "#EAF8F2",
+
+                    alignItems: "center",
+                    justifyContent: "center",
+
+                    marginBottom: 12,
+                  }}
+                >
+                  <CheckCircle2 size={29} color="#14966E" strokeWidth={1.7} />
+                </View>
+
+                <Text
+                  style={{
+                    fontSize: 18,
+                    fontWeight: "800",
+                    color: "#111827",
+                  }}
+                >
+                  All Clear!
+                </Text>
+
+                <Text
+                  style={{
+                    fontSize: 12,
+                    color: "#9ca3af",
+                    textAlign: "center",
+                    marginTop: 5,
+                  }}
+                >
+                  No rooms need ongoing right now. Great work!
+                </Text>
+              </View>
+            )
+          }
+          ListFooterComponent={
+            <>
+              {/* =================================================
+                  ATTENTION REQUIRED
+              ================================================= */}
+
+              {attentionTasks.length > 0 && (
+                <View
+                  style={{
+                    marginTop: 5,
+                    marginBottom: 18,
+                  }}
+                >
+                  <View
+                    style={{
+                      paddingHorizontal: 20,
+                      marginBottom: 10,
+
+                      flexDirection: "row",
+                      alignItems: "center",
+                    }}
+                  >
+                    <AlertTriangle size={19} color="#DC2626" strokeWidth={2} />
+
+                    <Text
+                      style={{
+                        fontSize: 18,
+                        fontWeight: "800",
+                        color: "#111827",
+                        marginLeft: 8,
+                      }}
+                    >
+                      Attention Required
+                    </Text>
+                  </View>
+
+                  {attentionTasks.slice(0, 2).map((item: any) => (
+                    <TouchableOpacity
+                      key={`attention-${item.id}`}
+                      activeOpacity={0.85}
+                      onPress={() =>
+                        router.push({
+                          pathname: "/tasks",
+                          params: {
+                            roomId: item.id,
+                          },
+                        })
+                      }
+                      style={{
+                        marginHorizontal: 20,
+                        marginBottom: 10,
+                        padding: 13,
+                        borderRadius: 18,
+
+                        backgroundColor: "#FFF1F0",
+                        borderWidth: 1,
+                        borderColor: "#F4C7C3",
+                      }}
+                    >
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                        }}
+                      >
+                        <View
+                          style={{
+                            width: 58,
+                            height: 58,
+                            borderRadius: 13,
+                            overflow: "hidden",
+                            backgroundColor: "#FFE2DF",
+                          }}
+                        >
+                          {item.image_url ? (
+                            <Image
+                              source={{
+                                uri: item.image_url,
+                              }}
+                              style={{
+                                width: "100%",
+                                height: "100%",
+                              }}
+                              resizeMode="cover"
+                            />
+                          ) : (
+                            <View
+                              style={{
+                                flex: 1,
+                                alignItems: "center",
+                                justifyContent: "center",
+                              }}
+                            >
+                              <Wrench size={20} color="#DC2626" />
+                            </View>
+                          )}
+                        </View>
+
+                        <View
+                          style={{
+                            flex: 1,
+                            marginLeft: 11,
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 15,
+                              fontWeight: "800",
+                              color: "#111827",
+                            }}
+                          >
+                            Room {item.room_number}
+                          </Text>
+
+                          <Text
+                            style={{
+                              fontSize: 12,
+                              fontWeight: "600",
+                              color: "#DC2626",
+                              marginTop: 2,
+                            }}
+                          >
+                            Damage reported
+                          </Text>
+
+                          <Text
+                            style={{
+                              fontSize: 10,
+                              color: "#64748b",
+                              marginTop: 2,
+                            }}
+                          >
+                            Needs maintenance review
+                          </Text>
+                        </View>
+
+                        <View
+                          style={{
+                            backgroundColor: "#FFE2DF",
+                            paddingHorizontal: 10,
+                            paddingVertical: 7,
+                            borderRadius: 14,
+
+                            flexDirection: "row",
+                            alignItems: "center",
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 10,
+                              fontWeight: "700",
+                              color: "#DC2626",
+                              marginRight: 3,
+                            }}
+                          >
+                            View
+                          </Text>
+
+                          <ArrowRight size={11} color="#DC2626" />
+                        </View>
+                      </View>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
+
+              {/* =================================================
+                  MOTIVATIONAL CARD
+              ================================================= */}
+
+              <View
+                style={{
+                  marginHorizontal: 20,
+                  marginTop: 3,
+                  marginBottom: 8,
+                  borderRadius: 15,
+                  overflow: "hidden",
+                }}
+              >
+                <LinearGradient
+                  colors={["#0B3D2E", "#145A43"]}
+                  start={{
+                    x: 0,
+                    y: 0,
+                  }}
+                  end={{
+                    x: 1,
+                    y: 1,
+                  }}
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 11,
 
                     flexDirection: "row",
                     alignItems: "center",
                   }}
                 >
-                  <AlertTriangle size={19} color="#DC2626" strokeWidth={2} />
-
-                  <Text
+                  <View
                     style={{
-                      fontSize: 18,
-                      fontWeight: "800",
-                      color: "#111827",
-                      marginLeft: 8,
-                    }}
-                  >
-                    Attention Required
-                  </Text>
-                </View>
-
-                {attentionTasks.slice(0, 2).map((item: any) => (
-                  <TouchableOpacity
-                    key={`attention-${item.id}`}
-                    activeOpacity={0.85}
-                    onPress={() =>
-                      router.push({
-                        pathname: "/tasks",
-                        params: {
-                          roomId: item.id,
-                        },
-                      })
-                    }
-                    style={{
-                      marginHorizontal: 20,
-                      marginBottom: 10,
-                      padding: 13,
+                      width: 36,
+                      height: 36,
                       borderRadius: 18,
 
-                      backgroundColor: "#FFF1F0",
+                      backgroundColor: "#17634A",
+
+                      alignItems: "center",
+                      justifyContent: "center",
+
                       borderWidth: 1,
-                      borderColor: "#F4C7C3",
+                      borderColor: "rgba(255,255,255,0.18)",
                     }}
                   >
-                    <View
+                    <Leaf size={19} color="#FFFFFF" strokeWidth={1.8} />
+                  </View>
+
+                  <View
+                    style={{
+                      flex: 1,
+                      marginLeft: 10,
+                      minWidth: 0,
+                    }}
+                  >
+                    <Text
                       style={{
-                        flexDirection: "row",
-                        alignItems: "center",
+                        fontSize: 11,
+                        fontWeight: "800",
+                        color: "#FFFFFF",
                       }}
                     >
-                      <View
-                        style={{
-                          width: 58,
-                          height: 58,
-                          borderRadius: 13,
-                          overflow: "hidden",
-                          backgroundColor: "#FFE2DF",
-                        }}
-                      >
-                        {item.image_url ? (
-                          <Image
-                            source={{
-                              uri: item.image_url,
-                            }}
-                            style={{
-                              width: "100%",
-                              height: "100%",
-                            }}
-                            resizeMode="cover"
-                          />
-                        ) : (
-                          <View
-                            style={{
-                              flex: 1,
-                              alignItems: "center",
-                              justifyContent: "center",
-                            }}
-                          >
-                            <Wrench size={20} color="#DC2626" />
-                          </View>
-                        )}
-                      </View>
+                      Keep up the great work!
+                    </Text>
 
-                      <View
-                        style={{
-                          flex: 1,
-                          marginLeft: 11,
-                        }}
-                      >
-                        <Text
-                          style={{
-                            fontSize: 15,
-                            fontWeight: "800",
-                            color: "#111827",
-                          }}
-                        >
-                          Room {item.room_number}
-                        </Text>
+                    <Text
+                      style={{
+                        fontSize: 8,
+                        color: "rgba(255,255,255,0.72)",
+                        marginTop: 2,
+                      }}
+                      numberOfLines={1}
+                    >
+                      Clean spaces create happier experiences.
+                    </Text>
+                  </View>
 
-                        <Text
-                          style={{
-                            fontSize: 12,
-                            fontWeight: "600",
-                            color: "#DC2626",
-                            marginTop: 2,
-                          }}
-                        >
-                          Damage reported
-                        </Text>
-
-                        <Text
-                          style={{
-                            fontSize: 10,
-                            color: "#64748b",
-                            marginTop: 2,
-                          }}
-                        >
-                          Needs maintenance review
-                        </Text>
-                      </View>
-
-                      <View
-                        style={{
-                          backgroundColor: "#FFE2DF",
-                          paddingHorizontal: 10,
-                          paddingVertical: 7,
-                          borderRadius: 14,
-
-                          flexDirection: "row",
-                          alignItems: "center",
-                        }}
-                      >
-                        <Text
-                          style={{
-                            fontSize: 10,
-                            fontWeight: "700",
-                            color: "#DC2626",
-                            marginRight: 3,
-                          }}
-                        >
-                          View
-                        </Text>
-
-                        <ArrowRight size={11} color="#DC2626" />
-                      </View>
-                    </View>
-                  </TouchableOpacity>
-                ))}
+                  <ArrowRight
+                    size={14}
+                    color="rgba(255,255,255,0.78)"
+                    strokeWidth={2}
+                  />
+                </LinearGradient>
               </View>
-            )}
+            </>
+          }
+        />
+      )}
 
-            {/* =================================================
-                MOTIVATIONAL CARD
-            ================================================= */}
-
-            <View
-              style={{
-                marginHorizontal: 20,
-                marginTop: 3,
-                marginBottom: 8,
-                borderRadius: 15,
-                overflow: "hidden",
-              }}
-            >
-              <LinearGradient
-                colors={["#0B3D2E", "#145A43"]}
-                start={{
-                  x: 0,
-                  y: 0,
-                }}
-                end={{
-                  x: 1,
-                  y: 1,
-                }}
-                style={{
-                  paddingHorizontal: 12,
-                  paddingVertical: 11,
-
-                  flexDirection: "row",
-                  alignItems: "center",
-                }}
-              >
-                <View
-                  style={{
-                    width: 36,
-                    height: 36,
-                    borderRadius: 18,
-
-                    backgroundColor: "#17634A",
-
-                    alignItems: "center",
-                    justifyContent: "center",
-
-                    borderWidth: 1,
-                    borderColor: "rgba(255,255,255,0.18)",
-                  }}
-                >
-                  <Leaf size={19} color="#FFFFFF" strokeWidth={1.8} />
-                </View>
-
-                <View
-                  style={{
-                    flex: 1,
-                    marginLeft: 10,
-                    minWidth: 0,
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 11,
-                      fontWeight: "800",
-                      color: "#FFFFFF",
-                    }}
-                  >
-                    Keep up the great work!
-                  </Text>
-
-                  <Text
-                    style={{
-                      fontSize: 8,
-                      color: "rgba(255,255,255,0.72)",
-                      marginTop: 2,
-                    }}
-                    numberOfLines={1}
-                  >
-                    Clean spaces create happier experiences.
-                  </Text>
-                </View>
-
-                <ArrowRight
-                  size={14}
-                  color="rgba(255,255,255,0.78)"
-                  strokeWidth={2}
-                />
-              </LinearGradient>
-            </View>
-
-            {/* LOADING */}
-
-            {loading && (
-              <ActivityIndicator
-                size="large"
-                color="#14966E"
-                style={{
-                  marginTop: 20,
-                }}
-              />
-            )}
-          </>
-        }
-      />
       <Modal
         visible={selectedRoomImages.length > 0}
         transparent

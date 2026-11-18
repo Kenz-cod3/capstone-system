@@ -1,14 +1,15 @@
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
   TouchableOpacity,
-  Pressable,
   FlatList,
   StatusBar,
   RefreshControl,
   ActivityIndicator,
   Modal,
+  Animated,
+  Easing,
 } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import {
@@ -19,11 +20,9 @@ import { useRouter } from "expo-router";
 import api from "@/services/api";
 import { useAuthStore } from "@/store/authStore";
 import { ArrowLeft, CheckCircle2, Trash2 } from "lucide-react-native";
-import {
-  Swipeable,
-  GestureHandlerRootView,
-} from "react-native-gesture-handler";
-import { Animated } from "react-native";
+import { Swipeable } from "react-native-gesture-handler";
+
+import PageLoader from "@/components/PageLoader";
 
 /* =========================================================
    TYPES
@@ -86,8 +85,73 @@ const timeAgo = (value?: string | null) => {
   return `${days}d`;
 };
 
-// Unique per room "event" — changes whenever the room record updates.
-const keyFor = (room: RoomTask) => `${room.id}-${room.updated_at ?? "legacy"}`;
+/* =========================================================
+   ANIMATED ROW COMPONENT
+   ─ Real component so React hooks are legal.
+   ─ Each row owns its own Animated values.
+   ─ `index` controls the stagger delay (sunod-sunod).
+   ─ `runKey` re-triggers the entrance (refresh / show all).
+========================================================= */
+
+type AnimatedRowProps = {
+  index: number;
+  runKey: number;
+  children: React.ReactNode;
+};
+
+const AnimatedNotificationRow = ({
+  index,
+  runKey,
+  children,
+}: AnimatedRowProps) => {
+  const opacity = useRef(new Animated.Value(0)).current;
+  const translateY = useRef(new Animated.Value(26)).current;
+  const scale = useRef(new Animated.Value(0.94)).current;
+
+  useEffect(() => {
+    opacity.setValue(0);
+    translateY.setValue(26);
+    scale.setValue(0.94);
+
+    // sunod-sunod: 90ms stagger between rows, capped at 900ms
+    const baseDelay = Math.min(index * 90, 900);
+
+    Animated.parallel([
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 360,
+        delay: baseDelay,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(translateY, {
+        toValue: 0,
+        duration: 420,
+        delay: baseDelay,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.spring(scale, {
+        toValue: 1,
+        delay: baseDelay,
+        friction: 6,
+        tension: 70,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [runKey, index]);
+
+  return (
+    <Animated.View
+      style={{
+        opacity,
+        transform: [{ translateY }, { scale }],
+      }}
+    >
+      {children}
+    </Animated.View>
+  );
+};
 
 /* =========================================================
    HOUSEKEEPER NOTIFICATION
@@ -115,6 +179,12 @@ export default function HousekeeperNotification() {
     null,
   );
 
+  // ✅ Prevent refetch + loader flash on every focus
+  const hasLoadedRef = useRef(false);
+
+  // ✅ Animation trigger — bumped after data lands / refresh / show all
+  const [animationKey, setAnimationKey] = useState(0);
+
   const swipeableRefs = useRef<{ [key: string]: Swipeable | null }>({});
 
   /* =======================================================
@@ -130,7 +200,6 @@ export default function HousekeeperNotification() {
     if (!isRefresh) setLoading(true);
 
     try {
-      // Get housekeeper tasks
       const roomsRes = await api.get("/housekeeper/tasks");
 
       const roomsData: RoomTask[] = Array.isArray(roomsRes.data)
@@ -144,8 +213,6 @@ export default function HousekeeperNotification() {
         return;
       }
 
-      console.log("Logged-in housekeeper ID:", user.id);
-
       const notificationsRes = await api.get(`/notifications/user/${user.id}`);
 
       const notificationsData: NotificationItem[] = Array.isArray(
@@ -155,6 +222,10 @@ export default function HousekeeperNotification() {
         : (notificationsRes.data?.data ?? []);
 
       setNotifications(notificationsData);
+
+      // ✅ Bump on the NEXT tick so FlatList mounts rows first,
+      // then the sunod-sunod entrance runs on real mounted rows.
+      setTimeout(() => setAnimationKey((k) => k + 1), 40);
     } catch (error: any) {
       console.log(
         "Error fetching notifications:",
@@ -168,7 +239,8 @@ export default function HousekeeperNotification() {
 
   useFocusEffect(
     useCallback(() => {
-      if (user) {
+      if (user && !hasLoadedRef.current) {
+        hasLoadedRef.current = true;
         fetchRooms();
       }
 
@@ -196,19 +268,11 @@ export default function HousekeeperNotification() {
     try {
       await api.put(`/notifications/${notification.id}/read`);
 
-      // Update UI immediately
       setNotifications((currentNotifications) =>
         currentNotifications.map((item) =>
-          item.id === notification.id
-            ? {
-                ...item,
-                is_read: true,
-              }
-            : item,
+          item.id === notification.id ? { ...item, is_read: true } : item,
         ),
       );
-
-      console.log(`Notification ${notification.id} marked as read.`);
     } catch (error: any) {
       console.log(
         "Error marking notification as read:",
@@ -231,9 +295,7 @@ export default function HousekeeperNotification() {
 
       await api.delete(`/notifications/${id}`);
 
-      const newNotifications = notifications.filter((item) => item.id !== id);
-
-      setNotifications(newNotifications);
+      setNotifications((prev) => prev.filter((item) => item.id !== id));
       setOpenedSwipeableId(null);
     } catch (error: any) {
       console.log(
@@ -244,15 +306,14 @@ export default function HousekeeperNotification() {
       setDeletingId(null);
     }
   };
+
   /* =======================================================
      MODAL
   ======================================================= */
 
   const openDetails = async (notification: NotificationItem) => {
-    // Mark notification as read immediately
     await markRead(notification);
 
-    // Try to find the room from the notification message
     const room = rooms.find((item) =>
       notification.message.includes(`Room ${item.room_number}`),
     );
@@ -279,9 +340,7 @@ export default function HousekeeperNotification() {
 
     router.push({
       pathname: "/tasks",
-      params: {
-        roomId: room.id.toString(),
-      },
+      params: { roomId: room.id.toString() },
     });
   };
 
@@ -345,160 +404,170 @@ export default function HousekeeperNotification() {
 
   /* =======================================================
      RENDER ITEM
+     → wraps each row in <AnimatedNotificationRow>
+       so every row fades in one-by-one (sunod-sunod)
   ======================================================= */
 
-  const renderItem = ({ item }: { item: NotificationItem }) => {
+  const renderItem = ({
+    item,
+    index,
+  }: {
+    item: NotificationItem;
+    index: number;
+  }) => {
     const unread = isUnread(item);
 
     const roomNumber =
       item.message.match(/Room\s+(.+?)\s+is ready/)?.[1] ?? "Unknown";
 
     return (
-      <Swipeable
-        ref={(ref) => {
-          if (ref) {
-            swipeableRefs.current[item.id] = ref;
-          }
-        }}
-        renderRightActions={(progress, dragX) =>
-          renderRightActions(progress, dragX, item.id)
-        }
-        friction={2}
-        rightThreshold={40}
-        overshootRight={false}
-        overshootFriction={10}
-        onSwipeableWillOpen={() => {
-          Object.keys(swipeableRefs.current).forEach((key) => {
-            const id = parseInt(key);
-
-            if (id !== item.id) {
-              swipeableRefs.current[key]?.close();
+      <AnimatedNotificationRow index={index} runKey={animationKey}>
+        <Swipeable
+          ref={(ref) => {
+            if (ref) {
+              swipeableRefs.current[item.id] = ref;
             }
-          });
-        }}
-        onSwipeableOpen={() => setOpenedSwipeableId(item.id)}
-        onSwipeableClose={() => setOpenedSwipeableId(null)}
-        enableTrackpadTwoFingerGesture
-      >
-        <View
-          style={{
-            backgroundColor: unread ? "#ECFBF4" : "#FFFFFF",
-            borderBottomWidth: 1,
-            borderBottomColor: "#EEF2F0",
-            opacity: deletingId === item.id ? 0.4 : 1,
           }}
-        >
-          {unread && (
-            <View
-              style={{
-                position: "absolute",
-                left: 0,
-                top: 0,
-                bottom: 0,
-                width: 4,
-                backgroundColor: "#14966E",
-              }}
-            />
-          )}
+          renderRightActions={(progress, dragX) =>
+            renderRightActions(progress, dragX, item.id)
+          }
+          friction={2}
+          rightThreshold={40}
+          overshootRight={false}
+          overshootFriction={10}
+          onSwipeableWillOpen={() => {
+            Object.keys(swipeableRefs.current).forEach((key) => {
+              const id = parseInt(key);
 
-          <TouchableOpacity
-            activeOpacity={0.88}
-            onPress={() => openDetails(item)}
+              if (id !== item.id) {
+                swipeableRefs.current[key]?.close();
+              }
+            });
+          }}
+          onSwipeableOpen={() => setOpenedSwipeableId(item.id)}
+          onSwipeableClose={() => setOpenedSwipeableId(null)}
+          enableTrackpadTwoFingerGesture
+        >
+          <View
             style={{
-              paddingHorizontal: 20,
-              paddingVertical: 16,
-              flexDirection: "row",
-              alignItems: "center",
+              backgroundColor: unread ? "#ECFBF4" : "#FFFFFF",
+              borderBottomWidth: 1,
+              borderBottomColor: "#EEF2F0",
+              opacity: deletingId === item.id ? 0.4 : 1,
             }}
           >
-            <View
+            {unread && (
+              <View
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: 4,
+                  backgroundColor: "#14966E",
+                }}
+              />
+            )}
+
+            <TouchableOpacity
+              activeOpacity={0.88}
+              onPress={() => openDetails(item)}
               style={{
-                width: 42,
-                height: 42,
-                borderRadius: 21,
-                backgroundColor: unread ? "#DDF7EB" : "#F1F5F9",
+                paddingHorizontal: 20,
+                paddingVertical: 16,
+                flexDirection: "row",
                 alignItems: "center",
-                justifyContent: "center",
-                marginRight: 12,
               }}
             >
               <View
                 style={{
-                  width: 9,
-                  height: 9,
-                  borderRadius: 5,
-                  backgroundColor: unread ? "#14966E" : "#94A3B8",
-                }}
-              />
-            </View>
-
-            <View style={{ flex: 1 }}>
-              <View
-                style={{
-                  flexDirection: "row",
+                  width: 42,
+                  height: 42,
+                  borderRadius: 21,
+                  backgroundColor: unread ? "#DDF7EB" : "#F1F5F9",
                   alignItems: "center",
+                  justifyContent: "center",
+                  marginRight: 12,
                 }}
               >
-                <Text
+                <View
                   style={{
-                    fontSize: 14,
-                    fontWeight: unread ? "900" : "800",
-                    color: "#0F172A",
+                    width: 9,
+                    height: 9,
+                    borderRadius: 5,
+                    backgroundColor: unread ? "#14966E" : "#94A3B8",
+                  }}
+                />
+              </View>
+
+              <View style={{ flex: 1 }}>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
                   }}
                 >
-                  New Cleaning Task
+                  <Text
+                    style={{
+                      fontSize: 14,
+                      fontWeight: unread ? "900" : "800",
+                      color: "#0F172A",
+                    }}
+                  >
+                    New Cleaning Task
+                  </Text>
+
+                  {unread && (
+                    <View
+                      style={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: 4,
+                        backgroundColor: "#14966E",
+                        marginLeft: 7,
+                      }}
+                    />
+                  )}
+                </View>
+
+                <Text
+                  style={{
+                    fontSize: 13,
+                    fontWeight: "700",
+                    color: "#26332E",
+                    marginTop: 3,
+                  }}
+                >
+                  Room {roomNumber}
                 </Text>
 
-                {unread && (
-                  <View
-                    style={{
-                      width: 7,
-                      height: 7,
-                      borderRadius: 4,
-                      backgroundColor: "#14966E",
-                      marginLeft: 7,
-                    }}
-                  />
-                )}
+                <Text
+                  style={{
+                    fontSize: 10,
+                    color: "#7B8794",
+                    marginTop: 3,
+                  }}
+                >
+                  {item.message}
+                </Text>
               </View>
 
               <Text
                 style={{
-                  fontSize: 13,
-                  fontWeight: "700",
-                  color: "#26332E",
-                  marginTop: 3,
+                  fontSize: 9,
+                  fontWeight: "800",
+                  color: "#89928D",
+                  marginLeft: 8,
+                  minWidth: 25,
+                  textAlign: "right",
                 }}
               >
-                Room {roomNumber}
+                {timeAgo(item.created_at)}
               </Text>
-
-              <Text
-                style={{
-                  fontSize: 10,
-                  color: "#7B8794",
-                  marginTop: 3,
-                }}
-              >
-                {item.message}
-              </Text>
-            </View>
-
-            <Text
-              style={{
-                fontSize: 9,
-                fontWeight: "800",
-                color: "#89928D",
-                marginLeft: 8,
-                minWidth: 25,
-                textAlign: "right",
-              }}
-            >
-              {timeAgo(item.created_at)}
-            </Text>
-          </TouchableOpacity>
-        </View>
-      </Swipeable>
+            </TouchableOpacity>
+          </View>
+        </Swipeable>
+      </AnimatedNotificationRow>
     );
   };
 
@@ -586,7 +655,11 @@ export default function HousekeeperNotification() {
           }}
         >
           <TouchableOpacity
-            onPress={() => setShowAll((p) => !p)}
+            onPress={() => {
+              setShowAll((p) => !p);
+              // sunod-sunod replay for the newly revealed batch
+              setTimeout(() => setAnimationKey((k) => k + 1), 40);
+            }}
             activeOpacity={0.6}
           >
             <Text style={{ fontSize: 11, fontWeight: "700", color: "#14966E" }}>
@@ -596,30 +669,33 @@ export default function HousekeeperNotification() {
         </View>
       )}
 
-      {/* LIST */}
-      <FlatList
-        data={visibleNotifications}
-        keyExtractor={(item) => item.id.toString()}
-        renderItem={renderItem}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 30 }}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            colors={["#14966E"]}
-            tintColor="#14966E"
-          />
-        }
-        ListEmptyComponent={
-          loading ? (
-            <View style={{ alignItems: "center", paddingVertical: 70 }}>
-              <ActivityIndicator size="large" color="#14966E" />
-              <Text style={{ fontSize: 11, color: "#7B8794", marginTop: 10 }}>
-                Checking rooms...
-              </Text>
-            </View>
-          ) : (
+      {/* PAGE LOADER */}
+      {loading && !refreshing ? (
+        <View
+          style={{
+            flex: 1,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <PageLoader label="Loading notifications..." size={120} />
+        </View>
+      ) : (
+        <FlatList
+          data={visibleNotifications}
+          keyExtractor={(item) => item.id.toString()}
+          renderItem={renderItem}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ paddingBottom: 30 }}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              colors={["#14966E"]}
+              tintColor="#14966E"
+            />
+          }
+          ListEmptyComponent={
             <View
               style={{
                 marginHorizontal: 20,
@@ -653,9 +729,9 @@ export default function HousekeeperNotification() {
                 You have no notifications yet.
               </Text>
             </View>
-          )
-        }
-      />
+          }
+        />
+      )}
 
       {/* DETAILS MODAL */}
       <Modal

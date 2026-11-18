@@ -702,10 +702,16 @@ export default function BookingDetails() {
       {/* ── BOOK CTA ── */}
 
       <View
-        className="absolute bottom-0 left-0 right-0 px-6 bg-[#faf8f3] border-t border-[#1a4a35]/08"
+        className="absolute bottom-0 left-0 right-0 px-6 bg-white"
         style={{
           paddingBottom: insets.bottom + 16,
           paddingTop: 16,
+          borderTopWidth: 0,
+          shadowColor: "#1a4a35",
+          shadowOffset: { width: 0, height: -4 },
+          shadowOpacity: 0.1,
+          shadowRadius: 10,
+          elevation: 12,
         }}
       >
         <View className="flex-row items-center gap-4">

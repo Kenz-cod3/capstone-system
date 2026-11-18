@@ -326,13 +326,49 @@ export default function CreateBooking() {
   // =======================================================
 
   const [selectedRooms, setSelectedRooms] = useState<SelectedBookingRoom[]>([]);
+  // Room update toast notification
+  const [showRoomUpdateToast, setShowRoomUpdateToast] = useState(false);
+  const [roomUpdateMessage, setRoomUpdateMessage] = useState("");
+
+  const toastTranslateY = useRef(new Animated.Value(-80)).current;
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [activeHeaderRoomId, setActiveHeaderRoomId] = useState<number | null>(
     null,
   );
+  // Track rooms that have been updated
+  const [updatedRoomIds, setUpdatedRoomIds] = useState<number[]>([]);
   const [showAddRoomModal, setShowAddRoomModal] = useState(false);
   const [availableRooms, setAvailableRooms] = useState<Room[]>([]);
   const [loadingRooms, setLoadingRooms] = useState(false);
   const [addingRoom, setAddingRoom] = useState(false);
+
+  const showRoomUpdatedToast = (roomNumber: string) => {
+    if (toastTimer.current) {
+      clearTimeout(toastTimer.current);
+    }
+
+    setRoomUpdateMessage(`Room ${roomNumber} successfully updated!`);
+    setShowRoomUpdateToast(true);
+
+    toastTranslateY.setValue(-80);
+
+    Animated.spring(toastTranslateY, {
+      toValue: 0,
+      friction: 8,
+      tension: 65,
+      useNativeDriver: true,
+    }).start();
+
+    toastTimer.current = setTimeout(() => {
+      Animated.timing(toastTranslateY, {
+        toValue: -80,
+        duration: 250,
+        useNativeDriver: true,
+      }).start(() => {
+        setShowRoomUpdateToast(false);
+      });
+    }, 2500);
+  };
 
   // =======================================================
   // DRAFT ROOM
@@ -372,6 +408,15 @@ export default function CreateBooking() {
     if (!parsedRoom?.id) return;
     fetchBookedDates();
   }, [parsedRoom?.id]);
+
+  // Cleanup room update toast timer
+  useEffect(() => {
+    return () => {
+      if (toastTimer.current) {
+        clearTimeout(toastTimer.current);
+      }
+    };
+  }, []);
 
   // =======================================================
   // REFRESH — ONLY REFRESHES ROOM LIST
@@ -1450,12 +1495,25 @@ export default function CreateBooking() {
         );
       });
 
+      // Mark this room as updated
+      setUpdatedRoomIds((previous) =>
+        previous.includes(updatedRoom.id)
+          ? previous
+          : [...previous, updatedRoom.id],
+      );
+
       setEditingRoomId(null);
       setDraftRoom(null);
       setDraftCheckInDate(null);
       setDraftCheckOutDate(null);
       setDraftBookedRanges([]);
       setShowAddRoomModal(false);
+
+      // Show notification after edit modal closes
+      setTimeout(() => {
+        showRoomUpdatedToast(updatedRoom.room_number);
+      }, 350);
+
       return;
     }
 
@@ -1492,6 +1550,8 @@ export default function CreateBooking() {
     setSelectedRooms((previous) =>
       previous.filter((item) => item.id !== roomId),
     );
+
+    setUpdatedRoomIds((previous) => previous.filter((id) => id !== roomId));
   };
 
   // =======================================================
@@ -1885,6 +1945,77 @@ export default function CreateBooking() {
     <View className="flex-1 bg-[#faf8f3]">
       <StatusBar style="light" translucent />
 
+      {/* ROOM UPDATE TOP NOTIFICATION */}
+      {showRoomUpdateToast && (
+        <Animated.View
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            top: insets.top + 10,
+            left: 20,
+            right: 20,
+            zIndex: 9999,
+            elevation: 15,
+            transform: [{ translateY: toastTranslateY }],
+          }}
+        >
+          <View
+            style={{
+              backgroundColor: "#FFFDF8",
+              borderRadius: 16,
+              borderWidth: 1,
+              borderColor: "#CDE5D5",
+              paddingHorizontal: 15,
+              paddingVertical: 12,
+              flexDirection: "row",
+              alignItems: "center",
+              shadowColor: "#1A4A35",
+              shadowOffset: { width: 0, height: 4 },
+              shadowOpacity: 0.12,
+              shadowRadius: 8,
+            }}
+          >
+            <View
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 17,
+                backgroundColor: "#E3F2E9",
+                alignItems: "center",
+                justifyContent: "center",
+                marginRight: 11,
+              }}
+            >
+              <Ionicons name="checkmark-circle" size={20} color="#268354" />
+            </View>
+
+            <View style={{ flex: 1 }}>
+              <Text
+                style={{
+                  color: "#1A4A35",
+                  fontSize: 13,
+                  fontWeight: "700",
+                }}
+              >
+                Room Updated
+              </Text>
+
+              <Text
+                style={{
+                  color: "#718078",
+                  fontSize: 11,
+                  marginTop: 2,
+                }}
+              >
+                {roomUpdateMessage}
+              </Text>
+            </View>
+
+            <Ionicons name="checkmark-done" size={18} color="#268354" />
+          </View>
+        </Animated.View>
+      )}
+
       {/* =====================================================
           MAIN CONTENT — SCROLLVIEW FILLS ENTIRE SCREEN
           ===================================================== */}
@@ -1893,7 +2024,7 @@ export default function CreateBooking() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
           paddingTop: HEADER_EXPANDED_HEIGHT,
-          paddingBottom: 180,
+          paddingBottom: 20,
         }}
         scrollEventThrottle={16}
         onScroll={handleScroll}
@@ -2151,12 +2282,19 @@ export default function CreateBooking() {
             <TouchableOpacity
               onPress={() => setShowCheckIn(true)}
               activeOpacity={0.85}
-              className="bg-white rounded-2xl border border-[#1a4a35]/08 overflow-hidden"
+              className="bg-white rounded-[20px] border border-[#1a4a35]/10 overflow-hidden"
+              style={{
+                shadowColor: "#1a4a35",
+                shadowOffset: { width: 0, height: 3 },
+                shadowOpacity: 0.05,
+                shadowRadius: 8,
+                elevation: 2,
+              }}
             >
-              <View className="px-5 py-4">
+              <View className="px-5 py-[18px]">
                 <View className="flex-row items-center justify-between">
                   <View className="flex-row items-center gap-3 flex-1">
-                    <View className="w-9 h-9 rounded-full bg-[#1a4a35]/06 justify-center items-center">
+                    <View className="w-11 h-11 rounded-full bg-[#e9f1ec] justify-center items-center">
                       <Ionicons
                         name={
                           bookingType === "short"
@@ -2211,14 +2349,18 @@ export default function CreateBooking() {
 
             {bookingType === "overnight" && (
               <>
+                {/* DATE CONNECTOR */}
                 <View className="items-center">
                   <View className="w-px h-4 bg-[#1a4a35]/10" />
-                  <View className="w-6 h-6 rounded-full bg-[#1a4a35]/06 border border-[#1a4a35]/10 justify-center items-center">
-                    <Ionicons name="arrow-down" size={12} color="#1a4a35" />
+
+                  <View className="w-7 h-7 rounded-full bg-white border border-[#1a4a35]/10 justify-center items-center">
+                    <Ionicons name="arrow-down" size={13} color="#527b68" />
                   </View>
+
                   <View className="w-px h-4 bg-[#1a4a35]/10" />
                 </View>
 
+                {/* CHECK-OUT CARD */}
                 <TouchableOpacity
                   onPress={() => {
                     if (!checkInDate) {
@@ -2231,33 +2373,40 @@ export default function CreateBooking() {
                     setShowCheckOut(true);
                   }}
                   activeOpacity={0.85}
-                  className="bg-white rounded-2xl border border-[#1a4a35]/08 overflow-hidden"
+                  className="bg-white rounded-[20px] border border-[#c9a96e]/30 overflow-hidden"
+                  style={{
+                    shadowColor: "#1a4a35",
+                    shadowOffset: { width: 0, height: 3 },
+                    shadowOpacity: 0.05,
+                    shadowRadius: 8,
+                    elevation: 2,
+                  }}
                 >
-                  <View className="px-5 py-4">
+                  <View className="px-5 py-[18px]">
                     <View className="flex-row items-center justify-between">
                       <View className="flex-row items-center gap-3 flex-1">
-                        <View className="w-9 h-9 rounded-full bg-[#1a4a35]/06 justify-center items-center">
+                        <View className="w-11 h-11 rounded-full bg-[#f5ebd2] justify-center items-center">
                           <Ionicons
-                            name="exit-outline"
-                            size={16}
-                            color="#1a4a35"
+                            name="log-out-outline"
+                            size={19}
+                            color="#a8863a"
                           />
                         </View>
 
                         <View className="flex-1">
-                          <Text className="text-[#1a4a35]/40 text-[10px] tracking-widest uppercase mb-0.5">
+                          <Text className="text-[#a8863a] text-[10px] tracking-widest uppercase font-semibold">
                             Check-out
                           </Text>
 
                           {checkOutDate ? (
                             <Text
-                              className="text-[#1a4a35] text-base"
+                              className="text-[#1a4a35] text-base mt-1"
                               style={{ fontFamily: "Georgia" }}
                             >
                               {formatDisplayDate(checkOutDate)}
                             </Text>
                           ) : (
-                            <Text className="text-[#1a4a35]/30 text-sm">
+                            <Text className="text-[#1a4a35]/30 text-sm mt-1">
                               Select date
                             </Text>
                           )}
@@ -2266,18 +2415,18 @@ export default function CreateBooking() {
 
                       <Ionicons
                         name="chevron-forward"
-                        size={16}
-                        color="#1a4a35"
-                        style={{ opacity: 0.3 }}
+                        size={20}
+                        color="#c9a96e"
                       />
                     </View>
                   </View>
 
                   {checkOutDate && (
                     <>
-                      <View className="h-0.5 bg-[#1a4a35]/05 mx-5" />
+                      <View className="h-px bg-[#c9a96e]/20 mx-5" />
+
                       <View className="px-5 py-2">
-                        <Text className="text-[#c9a96e] text-xs tracking-wide">
+                        <Text className="text-[#c9a96e] text-xs font-medium">
                           {formatDate(checkOutDate)}
                         </Text>
                       </View>
@@ -2350,9 +2499,38 @@ export default function CreateBooking() {
                         Room {item.room_number}
                       </Text>
 
-                      <Text className="text-[#1a4a35]/40 text-xs">
-                        {item.room_type_name}
-                      </Text>
+                      <View className="flex-row items-center flex-wrap mt-1">
+                        <Text className="text-[#1a4a35]/40 text-xs">
+                          {item.room_type_name}
+                        </Text>
+
+                        {updatedRoomIds.includes(item.id) && (
+                          <View
+                            className="flex-row items-center ml-2 px-2 py-1 rounded-full"
+                            style={{
+                              backgroundColor: "#E3F2E9",
+                            }}
+                          >
+                            <Ionicons
+                              name="checkmark-circle"
+                              size={11}
+                              color="#268354"
+                            />
+
+                            <Text
+                              style={{
+                                color: "#268354",
+                                fontSize: 9,
+                                fontWeight: "700",
+                                marginLeft: 4,
+                                letterSpacing: 0.5,
+                              }}
+                            >
+                              UPDATED
+                            </Text>
+                          </View>
+                        )}
+                      </View>
                     </View>
                   </View>
 
@@ -2874,13 +3052,18 @@ export default function CreateBooking() {
       </TouchableOpacity>
 
       {/* BOTTOM CONFIRM BUTTON */}
-
       <View
-        className="bg-[#faf8f3] border-t border-[#1a4a35]/08"
+        className="bg-white"
         style={{
           paddingBottom: insets.bottom + 16,
           paddingTop: 16,
           paddingHorizontal: horizontalPadding,
+          borderTopWidth: 0,
+          shadowColor: "#1a4a35",
+          shadowOffset: { width: 0, height: -5 },
+          shadowOpacity: 0.20,
+          shadowRadius: 20,
+          elevation: 12,
         }}
       >
         {canBook && (
@@ -2998,28 +3181,50 @@ export default function CreateBooking() {
               </View>
             )}
 
-            <Calendar
-              markingType="custom"
-              minDate={formatDate(new Date())}
-              markedDates={checkInMarkedDates}
-              onDayPress={(day) => handleCheckInSelect(day.dateString)}
-              theme={{
-                backgroundColor: "#faf8f3",
-                calendarBackground: "#faf8f3",
-                textSectionTitleColor: "#1a4a35",
-                selectedDayBackgroundColor: "#1a4a35",
-                selectedDayTextColor: "#ffffff",
-                todayTextColor: "#c9a96e",
-                dayTextColor: "#1a4a35",
-                textDisabledColor: "#c4c4c4",
-                monthTextColor: "#1a4a35",
-                arrowColor: "#1a4a35",
-                textDayFontFamily: "System",
-                textMonthFontFamily: "Georgia",
-                textDayHeaderFontFamily: "System",
+            <View
+              style={{
+                marginHorizontal: 20,
+                backgroundColor: "#FFFFFF",
+                borderRadius: 20,
+                borderWidth: 1,
+                borderColor: "rgba(26,74,53,0.12)",
+                paddingHorizontal: 8,
+                paddingVertical: 10,
+                shadowColor: "#1A4A35",
+                shadowOffset: { width: 0, height: 3 },
+                shadowOpacity: 0.05,
+                shadowRadius: 8,
+                elevation: 2,
               }}
-            />
-
+            >
+              <Calendar
+                markingType="custom"
+                minDate={formatDate(new Date())}
+                markedDates={checkInMarkedDates}
+                onDayPress={(day) => handleCheckInSelect(day.dateString)}
+                theme={{
+                  backgroundColor: "#FFFFFF",
+                  calendarBackground: "#FFFFFF",
+                  textSectionTitleColor: "#8A9B91",
+                  selectedDayBackgroundColor: "#1A4A35",
+                  selectedDayTextColor: "#FFFFFF",
+                  todayTextColor: "#C9A96E",
+                  dayTextColor: "#1A4A35",
+                  textDisabledColor: "#C8D0CB",
+                  monthTextColor: "#1A4A35",
+                  arrowColor: "#1A4A35",
+                  textDayFontFamily: "System",
+                  textMonthFontFamily: "Georgia",
+                  textDayHeaderFontFamily: "System",
+                  textDayFontSize: 13,
+                  textMonthFontSize: 17,
+                  textDayHeaderFontSize: 11,
+                  textMonthFontWeight: "700",
+                  textDayFontWeight: "500",
+                  weekVerticalMargin: 7,
+                }}
+              />
+            </View>
             <View className="px-6 pt-2">
               <View className="flex-row items-center justify-center gap-3 mb-4 flex-wrap">
                 <View className="flex-row items-center">
@@ -3106,27 +3311,50 @@ export default function CreateBooking() {
               </View>
             )}
 
-            <Calendar
-              markingType="custom"
-              minDate={formatDate(checkInDate || new Date())}
-              markedDates={checkOutMarkedDates}
-              onDayPress={(day) => handleCheckOutSelect(day.dateString)}
-              theme={{
-                backgroundColor: "#faf8f3",
-                calendarBackground: "#faf8f3",
-                textSectionTitleColor: "#1a4a35",
-                selectedDayBackgroundColor: "#1a4a35",
-                selectedDayTextColor: "#ffffff",
-                todayTextColor: "#c9a96e",
-                dayTextColor: "#1a4a35",
-                textDisabledColor: "#c4c4c4",
-                monthTextColor: "#1a4a35",
-                arrowColor: "#1a4a35",
-                textDayFontFamily: "System",
-                textMonthFontFamily: "Georgia",
-                textDayHeaderFontFamily: "System",
+            <View
+              style={{
+                marginHorizontal: 20,
+                backgroundColor: "#FFFFFF",
+                borderRadius: 20,
+                borderWidth: 1,
+                borderColor: "rgba(26,74,53,0.12)",
+                paddingHorizontal: 8,
+                paddingVertical: 10,
+                shadowColor: "#1A4A35",
+                shadowOffset: { width: 0, height: 3 },
+                shadowOpacity: 0.05,
+                shadowRadius: 8,
+                elevation: 2,
               }}
-            />
+            >
+              <Calendar
+                markingType="custom"
+                minDate={formatDate(new Date())}
+                markedDates={checkInMarkedDates}
+                onDayPress={(day) => handleCheckInSelect(day.dateString)}
+                theme={{
+                  backgroundColor: "#FFFFFF",
+                  calendarBackground: "#FFFFFF",
+                  textSectionTitleColor: "#8A9B91",
+                  selectedDayBackgroundColor: "#1A4A35",
+                  selectedDayTextColor: "#FFFFFF",
+                  todayTextColor: "#C9A96E",
+                  dayTextColor: "#1A4A35",
+                  textDisabledColor: "#C8D0CB",
+                  monthTextColor: "#1A4A35",
+                  arrowColor: "#1A4A35",
+                  textDayFontFamily: "System",
+                  textMonthFontFamily: "Georgia",
+                  textDayHeaderFontFamily: "System",
+                  textDayFontSize: 13,
+                  textMonthFontSize: 17,
+                  textDayHeaderFontSize: 11,
+                  textMonthFontWeight: "700",
+                  textDayFontWeight: "500",
+                  weekVerticalMargin: 7,
+                }}
+              />
+            </View>
 
             <View className="px-6 pt-2">
               <View className="flex-row items-center justify-center gap-3 mb-4 flex-wrap">
@@ -3361,31 +3589,40 @@ export default function CreateBooking() {
                     paddingBottom: 20,
                   }}
                 >
-                  <View className="bg-white rounded-2xl border border-[#1a4a35]/08 p-4 mb-5">
+                  <View
+                    className="bg-white rounded-[20px] border border-[#1a4a35]/15 p-4 mb-6"
+                    style={{
+                      shadowColor: "#1a4a35",
+                      shadowOffset: { width: 0, height: 3 },
+                      shadowOpacity: 0.05,
+                      shadowRadius: 8,
+                      elevation: 2,
+                    }}
+                  >
                     <View className="flex-row items-center">
-                      <View className="w-12 h-12 rounded-xl bg-[#1a4a35]/06 justify-center items-center">
+                      <View className="w-11 h-11 rounded-full bg-[#e9f1ec] justify-center items-center">
                         <Ionicons
                           name="bed-outline"
-                          size={24}
+                          size={22}
                           color="#1a4a35"
                         />
                       </View>
 
-                      <View className="flex-1 ml-4">
+                      <View className="flex-1 ml-3">
                         <Text
-                          className="text-[#1a4a35] text-lg"
+                          className="text-[#1a4a35] text-base"
                           style={{ fontFamily: "Georgia" }}
                         >
                           Room {draftRoom.room_number}
                         </Text>
 
-                        <Text className="text-[#1a4a35]/40 text-xs">
+                        <Text className="text-[#1a4a35]/40 text-xs mt-1">
                           {draftRoom.room_type?.type_name || "Standard"}
                         </Text>
                       </View>
 
                       <View className="items-end">
-                        <Text className="text-[#c9a96e] font-semibold">
+                        <Text className="text-[#c9a96e] font-semibold text-base">
                           {formatPrice(
                             draftBookingType === "short"
                               ? draftShortPrice
@@ -3394,8 +3631,8 @@ export default function CreateBooking() {
                         </Text>
 
                         {draftBookingType === "overnight" && (
-                          <Text className="text-[#1a4a35]/40 text-[10px]">
-                            /night
+                          <Text className="text-[#1a4a35]/40 text-[10px] mt-1">
+                            / night
                           </Text>
                         )}
                       </View>
@@ -3449,29 +3686,37 @@ export default function CreateBooking() {
                     </TouchableOpacity>
                   </View>
 
-                  <Text className="text-[#1a4a35]/40 text-[10px] tracking-[3px] uppercase mb-3">
+                  <Text className="text-[#1a4a35]/50 text-[10px] tracking-[2px] uppercase mb-3 font-semibold">
                     {draftBookingType === "short"
                       ? "Stay Date"
                       : "Check-in Date"}
                   </Text>
+
                   <TouchableOpacity
                     onPress={() => setShowDraftCheckIn(true)}
                     activeOpacity={0.85}
-                    className="bg-white rounded-2xl border border-[#1a4a35]/08 overflow-hidden mb-4"
+                    className="bg-white rounded-[20px] border border-[#1a4a35]/10 overflow-hidden mb-4"
+                    style={{
+                      shadowColor: "#1a4a35",
+                      shadowOffset: { width: 0, height: 3 },
+                      shadowOpacity: 0.05,
+                      shadowRadius: 8,
+                      elevation: 2,
+                    }}
                   >
-                    <View className="px-5 py-4">
+                    <View className="px-5 py-[18px]">
                       <View className="flex-row items-center justify-between">
                         <View className="flex-row items-center gap-3 flex-1">
-                          <View className="w-9 h-9 rounded-full bg-[#1a4a35]/06 justify-center items-center">
+                          <View className="w-11 h-11 rounded-full bg-[#e9f1ec] justify-center items-center">
                             <Ionicons
-                              name="calendar-outline"
-                              size={17}
+                              name="log-in-outline"
+                              size={19}
                               color="#1a4a35"
                             />
                           </View>
 
                           <View className="flex-1">
-                            <Text className="text-[#1a4a35]/40 text-[10px] tracking-widest uppercase">
+                            <Text className="text-[#8a9b91] text-[10px] tracking-widest uppercase font-semibold">
                               {draftBookingType === "short"
                                 ? "Date"
                                 : "Check-in"}
@@ -3493,18 +3738,18 @@ export default function CreateBooking() {
                         </View>
 
                         <Ionicons
-                          name="calendar-outline"
+                          name="chevron-forward"
                           size={20}
-                          color="#c9a96e"
+                          color="#aab8b0"
                         />
                       </View>
                     </View>
 
                     {draftCheckInDate && (
                       <>
-                        <View className="h-px bg-[#1a4a35]/06 mx-5" />
+                        <View className="h-px bg-[#1a4a35]/10 mx-5" />
                         <View className="px-5 py-2">
-                          <Text className="text-[#c9a96e] text-xs">
+                          <Text className="text-[#c9a96e] text-xs font-medium">
                             {formatDate(draftCheckInDate)}
                           </Text>
                         </View>
@@ -3616,7 +3861,7 @@ export default function CreateBooking() {
 
                   {draftBookingType === "overnight" && (
                     <>
-                      <Text className="text-[#1a4a35]/40 text-[10px] tracking-[3px] uppercase mb-3">
+                      <Text className="text-[#1a4a35]/50 text-[10px] tracking-[2px] uppercase mb-3 font-semibold">
                         Check-out Date
                       </Text>
 
@@ -3632,21 +3877,28 @@ export default function CreateBooking() {
                           setShowDraftCheckOut(true);
                         }}
                         activeOpacity={0.85}
-                        className="bg-white rounded-2xl border border-[#1a4a35]/08 overflow-hidden mb-5"
+                        className="bg-white rounded-[20px] border border-[#c9a96e]/30 overflow-hidden mb-5"
+                        style={{
+                          shadowColor: "#1a4a35",
+                          shadowOffset: { width: 0, height: 3 },
+                          shadowOpacity: 0.05,
+                          shadowRadius: 8,
+                          elevation: 2,
+                        }}
                       >
-                        <View className="px-5 py-4">
+                        <View className="px-5 py-[18px]">
                           <View className="flex-row items-center justify-between">
                             <View className="flex-row items-center gap-3 flex-1">
-                              <View className="w-9 h-9 rounded-full bg-[#1a4a35]/06 justify-center items-center">
+                              <View className="w-11 h-11 rounded-full bg-[#f5ebd2] justify-center items-center">
                                 <Ionicons
-                                  name="calendar-outline"
-                                  size={17}
-                                  color="#1a4a35"
+                                  name="log-out-outline"
+                                  size={19}
+                                  color="#a8863a"
                                 />
                               </View>
 
                               <View className="flex-1">
-                                <Text className="text-[#1a4a35]/40 text-[10px] tracking-widest uppercase">
+                                <Text className="text-[#a8863a] text-[10px] tracking-widest uppercase font-semibold">
                                   Check-out
                                 </Text>
 
@@ -3666,7 +3918,7 @@ export default function CreateBooking() {
                             </View>
 
                             <Ionicons
-                              name="calendar-outline"
+                              name="chevron-forward"
                               size={20}
                               color="#c9a96e"
                             />
@@ -3675,9 +3927,9 @@ export default function CreateBooking() {
 
                         {draftCheckOutDate && (
                           <>
-                            <View className="h-px bg-[#1a4a35]/06 mx-5" />
+                            <View className="h-px bg-[#c9a96e]/20 mx-5" />
                             <View className="px-5 py-2">
-                              <Text className="text-[#c9a96e] text-xs">
+                              <Text className="text-[#c9a96e] text-xs font-medium">
                                 {formatDate(draftCheckOutDate)}
                               </Text>
                             </View>
@@ -3687,62 +3939,65 @@ export default function CreateBooking() {
                     </>
                   )}
 
-                  <View className="bg-white rounded-2xl border border-[#1a4a35]/08 p-5 mt-5 mb-5">
-                    <Text className="text-[#1a4a35]/40 text-[10px] tracking-[3px] uppercase mb-4">
-                      Room Summary
-                    </Text>
-
-                    <View className="flex-row justify-between items-center mb-3">
+                  <View
+                    className="bg-white rounded-[20px] border border-[#1a4a35]/10 p-5 mt-5 mb-5"
+                    style={{
+                      shadowColor: "#1a4a35",
+                      shadowOffset: { width: 0, height: 3 },
+                      shadowOpacity: 0.05,
+                      shadowRadius: 8,
+                      elevation: 2,
+                    }}
+                  >
+                    {/* SUMMARY HEADER */}
+                    <View className="flex-row items-center mb-5">
+                      <View className="w-1 h-7 rounded-full bg-[#c9a96e] mr-3" />
                       <Text
-                        className="text-[#1a4a35]/50 text-sm"
-                        style={{ flexShrink: 0 }}
+                        className="text-[#1a4a35] text-base font-semibold"
+                        style={{ fontFamily: "Georgia" }}
                       >
-                        Stay Type
-                      </Text>
-
-                      <Text
-                        className="text-[#1a4a35] text-sm font-semibold text-right"
-                        style={{ flex: 1, marginLeft: 12 }}
-                      >
-                        {draftBookingType === "overnight"
-                          ? "Overnight"
-                          : "Short Stay"}
+                        Room Summary
                       </Text>
                     </View>
 
-                    {draftBookingType === "overnight" && (
-                      <View className="flex-row justify-between items-center mb-3">
-                        <Text
-                          className="text-[#1a4a35]/50 text-sm"
-                          style={{ flexShrink: 0 }}
-                        >
-                          Nights
-                        </Text>
+                    {/* STAY TYPE */}
+                    <View className="flex-row justify-between items-center mb-4">
+                      <Text className="text-[#8a9b91] text-sm">Stay Type</Text>
 
-                        <Text
-                          className="text-[#1a4a35] text-sm font-semibold text-right"
-                          style={{ flex: 1, marginLeft: 12 }}
-                        >
-                          {draftNights}
+                      <View className="bg-[#e9f1ec] px-3 py-1.5 rounded-full">
+                        <Text className="text-[#1a4a35] text-xs font-semibold">
+                          {draftBookingType === "overnight"
+                            ? "Overnight"
+                            : "Short Stay"}
+                        </Text>
+                      </View>
+                    </View>
+
+                    {/* NIGHTS */}
+                    {draftBookingType === "overnight" && (
+                      <View className="flex-row justify-between items-center mb-4">
+                        <Text className="text-[#8a9b91] text-sm">Nights</Text>
+
+                        <Text className="text-[#1a4a35] text-sm font-semibold">
+                          {draftNights} {draftNights === 1 ? "night" : "nights"}
                         </Text>
                       </View>
                     )}
 
+                    {/* SUBTOTAL */}
+                    <View className="h-px bg-[#1a4a35]/10 mb-4" />
+
                     <View className="flex-row justify-between items-center">
                       <Text
                         className="text-[#1a4a35] text-base"
-                        style={{ fontFamily: "Georgia", flexShrink: 0 }}
+                        style={{ fontFamily: "Georgia" }}
                       >
                         Subtotal
                       </Text>
 
                       <Text
-                        className="text-[#c9a96e] text-xl text-right"
-                        style={{
-                          fontFamily: "Georgia",
-                          flex: 1,
-                          marginLeft: 12,
-                        }}
+                        className="text-[#c9a96e] text-xl font-semibold"
+                        style={{ fontFamily: "Georgia" }}
                       >
                         {formatPrice(draftSubtotal)}
                       </Text>
@@ -4016,27 +4271,50 @@ export default function CreateBooking() {
                 </Text>
               </View>
             ) : (
-              <Calendar
-                markingType="custom"
-                minDate={formatDate(new Date())}
-                markedDates={draftCheckInMarkedDates}
-                onDayPress={(day) => handleDraftCheckInSelect(day.dateString)}
-                theme={{
-                  backgroundColor: "#faf8f3",
-                  calendarBackground: "#faf8f3",
-                  textSectionTitleColor: "#1a4a35",
-                  selectedDayBackgroundColor: "#1a4a35",
-                  selectedDayTextColor: "#ffffff",
-                  todayTextColor: "#c9a96e",
-                  dayTextColor: "#1a4a35",
-                  textDisabledColor: "#c4c4c4",
-                  monthTextColor: "#1a4a35",
-                  arrowColor: "#1a4a35",
-                  textDayFontFamily: "System",
-                  textMonthFontFamily: "Georgia",
-                  textDayHeaderFontFamily: "System",
+              <View
+                style={{
+                  marginHorizontal: 20,
+                  backgroundColor: "#FFFFFF",
+                  borderRadius: 20,
+                  borderWidth: 1,
+                  borderColor: "rgba(26,74,53,0.12)",
+                  paddingHorizontal: 8,
+                  paddingVertical: 10,
+                  shadowColor: "#1A4A35",
+                  shadowOffset: { width: 0, height: 3 },
+                  shadowOpacity: 0.05,
+                  shadowRadius: 8,
+                  elevation: 2,
                 }}
-              />
+              >
+                <Calendar
+                  markingType="custom"
+                  minDate={formatDate(new Date())}
+                  markedDates={checkInMarkedDates}
+                  onDayPress={(day) => handleCheckInSelect(day.dateString)}
+                  theme={{
+                    backgroundColor: "#FFFFFF",
+                    calendarBackground: "#FFFFFF",
+                    textSectionTitleColor: "#8A9B91",
+                    selectedDayBackgroundColor: "#1A4A35",
+                    selectedDayTextColor: "#FFFFFF",
+                    todayTextColor: "#C9A96E",
+                    dayTextColor: "#1A4A35",
+                    textDisabledColor: "#C8D0CB",
+                    monthTextColor: "#1A4A35",
+                    arrowColor: "#1A4A35",
+                    textDayFontFamily: "System",
+                    textMonthFontFamily: "Georgia",
+                    textDayHeaderFontFamily: "System",
+                    textDayFontSize: 13,
+                    textMonthFontSize: 17,
+                    textDayHeaderFontSize: 11,
+                    textMonthFontWeight: "700",
+                    textDayFontWeight: "500",
+                    weekVerticalMargin: 7,
+                  }}
+                />
+              </View>
             )}
 
             <View className="px-6 pt-2">

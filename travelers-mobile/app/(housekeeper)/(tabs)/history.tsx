@@ -2,7 +2,6 @@ import {
   View,
   Text,
   FlatList,
-  ActivityIndicator,
   RefreshControl,
   StatusBar,
   Modal,
@@ -34,6 +33,7 @@ import {
 } from "lucide-react-native";
 
 import { useScrollToTop } from "@react-navigation/native";
+import PageLoader from "@/components/PageLoader";
 
 /* =========================================================
    HISTORY ITEM
@@ -829,18 +829,7 @@ export default function History() {
           translucent={false}
         />
 
-        <ActivityIndicator size="large" color={COLORS.emerald} />
-
-        <Text
-          style={{
-            marginTop: 10,
-            color: COLORS.textLight,
-            fontSize: 14,
-            fontWeight: "500",
-          }}
-        >
-          Loading history...
-        </Text>
+        <PageLoader label="Loading history..." />
       </View>
     );
   }

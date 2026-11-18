@@ -427,7 +427,7 @@ export default function Home() {
         ref={scrollViewRef}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
-          paddingBottom: 100 + insets.bottom,
+          paddingBottom: -50 + insets.bottom,
         }}
         refreshControl={
           <RefreshControl

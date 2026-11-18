@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 
 import {
   View,
@@ -13,6 +13,8 @@ import {
   Modal,
   ActivityIndicator,
   Keyboard,
+  Animated,
+  Easing,
 } from "react-native";
 
 import { useAuthStore } from "@/store/authStore";
@@ -364,6 +366,15 @@ export default function Profile() {
   const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
+  // PROFILE SUCCESS NOTIFICATION
+  const [showSuccessNotification, setShowSuccessNotification] = useState(false);
+
+  const successCircleScale = useRef(new Animated.Value(0)).current;
+  const successGlowScale = useRef(new Animated.Value(0.7)).current;
+  const successGlowOpacity = useRef(new Animated.Value(0)).current;
+  const checkScale = useRef(new Animated.Value(0.35)).current;
+  const checkOpacity = useRef(new Animated.Value(0)).current;
+
   /* =======================================================
      LOGOUT
   ======================================================= */
@@ -398,6 +409,10 @@ export default function Profile() {
       }
 
       setShowEditModal(false);
+
+      setTimeout(() => {
+        setShowSuccessNotification(true);
+      }, 350);
     } catch (error: any) {
       console.log(
         "PROFILE UPDATE REFRESH ERROR:",
@@ -423,6 +438,71 @@ export default function Profile() {
       setRefreshing(false);
     }
   };
+
+  /* =======================================================
+   SUCCESS NOTIFICATION ANIMATION
+======================================================= */
+
+  useEffect(() => {
+    if (!showSuccessNotification) return;
+
+    successCircleScale.setValue(0);
+    successGlowScale.setValue(0.7);
+    successGlowOpacity.setValue(0.55);
+    checkScale.setValue(0.35);
+    checkOpacity.setValue(0);
+
+    Animated.parallel([
+      Animated.spring(successCircleScale, {
+        toValue: 1,
+        friction: 5,
+        tension: 90,
+        useNativeDriver: true,
+      }),
+
+      Animated.sequence([
+        Animated.timing(successGlowScale, {
+          toValue: 1.35,
+          duration: 650,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(successGlowOpacity, {
+          toValue: 0,
+          duration: 350,
+          useNativeDriver: true,
+        }),
+      ]),
+
+      Animated.sequence([
+        Animated.delay(180),
+        Animated.parallel([
+          Animated.spring(checkScale, {
+            toValue: 1,
+            friction: 4,
+            tension: 120,
+            useNativeDriver: true,
+          }),
+          Animated.timing(checkOpacity, {
+            toValue: 1,
+            duration: 220,
+            useNativeDriver: true,
+          }),
+        ]),
+      ]),
+    ]).start();
+  }, [showSuccessNotification]);
+
+  // AUTO CLOSE SUCCESS NOTIFICATION
+  useEffect(() => {
+    if (!showSuccessNotification) return;
+
+    const timer = setTimeout(() => {
+      setShowSuccessNotification(false);
+    }, 2500);
+
+    return () => clearTimeout(timer);
+  }, [showSuccessNotification]);
 
   /* =======================================================
      USER DATA
@@ -592,17 +672,14 @@ export default function Profile() {
       {/* ===================================================
           STATUS BAR
       =================================================== */}
-
       <StatusBar
         barStyle="light-content"
         backgroundColor="#0B3D2E"
         translucent={false}
       />
-
       {/* ===================================================
           SCROLL CONTENT
       =================================================== */}
-
       <ScrollView
         style={{
           flex: 1,
@@ -1123,6 +1200,18 @@ export default function Profile() {
               </Text>
             </View>
 
+            {/* EDIT PROFILE */}
+            <MenuItem
+              title="Edit Profile"
+              subtitle="Update your personal information"
+              onPress={() => setShowEditModal(true)}
+              icon={
+                <Ionicons name="person-outline" size={16} color="#14966E" />
+              }
+              iconColor="#14966E"
+              iconBg="#EAF8F2"
+            />
+
             <MenuItem
               title="Change Password"
               subtitle="Update your password"
@@ -1185,22 +1274,120 @@ export default function Profile() {
           </Text>
         </View>
       </ScrollView>
-
       {/* =================================================
           EDIT PROFILE MODAL
       ================================================= */}
-
       <EditProfileModal
         visible={showEditModal}
         onClose={() => setShowEditModal(false)}
         onUpdate={handleProfileUpdate}
         user={user}
       />
+      {/* PROFILE UPDATED SUCCESS NOTIFICATION */}
+      <Modal
+        visible={showSuccessNotification}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setShowSuccessNotification(false)}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: "rgba(13, 30, 23, 0.58)",
+            justifyContent: "center",
+            alignItems: "center",
+            paddingHorizontal: 26,
+          }}
+        >
+          <View
+            style={{
+              width: "100%",
+              maxWidth: 360,
+              backgroundColor: "#FAF8F3",
+              borderRadius: 26,
+              padding: 25,
+              alignItems: "center",
+            }}
+          >
+            {/* ANIMATED CHECKMARK */}
+            <View
+              style={{
+                width: 104,
+                height: 104,
+                alignItems: "center",
+                justifyContent: "center",
+                marginBottom: 22,
+              }}
+            >
+              <Animated.View
+                style={{
+                  position: "absolute",
+                  width: 92,
+                  height: 92,
+                  borderRadius: 46,
+                  backgroundColor: "rgba(119,190,150,0.28)",
+                  opacity: successGlowOpacity,
+                  transform: [{ scale: successGlowScale }],
+                }}
+              />
 
+              <Animated.View
+                style={{
+                  width: 82,
+                  height: 82,
+                  borderRadius: 41,
+                  backgroundColor: "#DDF1E4",
+                  borderWidth: 1,
+                  borderColor: "#B9DEC7",
+                  justifyContent: "center",
+                  alignItems: "center",
+                  transform: [{ scale: successCircleScale }],
+                }}
+              >
+                <Animated.View
+                  style={{
+                    opacity: checkOpacity,
+                    transform: [{ scale: checkScale }],
+                  }}
+                >
+                  <Ionicons name="checkmark" size={45} color="#1A6B45" />
+                </Animated.View>
+              </Animated.View>
+            </View>
+
+            {/* TITLE */}
+            <Text
+              style={{
+                color: "#1A4A35",
+                fontFamily: "Georgia",
+                fontSize: 23,
+                fontWeight: "700",
+                marginBottom: 9,
+                textAlign: "center",
+              }}
+            >
+              Profile Updated!
+            </Text>
+
+            {/* MESSAGE */}
+            <Text
+              style={{
+                color: "rgba(26,74,53,0.68)",
+                fontSize: 15,
+                lineHeight: 24,
+                textAlign: "center",
+                fontWeight: "500",
+              }}
+            >
+              Your profile information has been successfully updated.
+            </Text>
+          </View>
+        </View>
+      </Modal>
       {/* =================================================
           CHANGE PASSWORD MODAL
       ================================================= */}
-
       <ChangePasswordModal
         visible={showChangePasswordModal}
         onClose={() => setShowChangePasswordModal(false)}

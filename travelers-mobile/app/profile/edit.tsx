@@ -46,32 +46,60 @@ const Input = ({
   icon,
   editable = true,
 }: any) => (
-  <View className="mb-4">
+  <View style={{ marginBottom: 17 }}>
     <Text
-      className="text-[#1a4a35] text-sm font-medium mb-2 ml-1"
       style={{
-        fontFamily: "Georgia",
+        color: "#718078",
+        fontSize: 12,
+        fontWeight: "600",
+        marginBottom: 8,
+        marginLeft: 3,
       }}
     >
       {label}
     </Text>
 
     <View
-      className={`flex-row items-center bg-[#faf8f3] rounded-2xl border border-[#1a4a35]/10 px-4 ${
-        !editable ? "opacity-60" : ""
-      }`}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        backgroundColor: editable ? "#FFFDF8" : "#F0F0E9",
+        borderRadius: 15,
+        borderWidth: 1,
+        borderColor: "#E7E8DE",
+        paddingHorizontal: 14,
+        minHeight: 54,
+        opacity: editable ? 1 : 0.75,
+      }}
     >
-      {icon && <Ionicons name={icon} size={20} color="#c9a96e" />}
+      {icon && (
+        <View
+          style={{
+            width: 32,
+            height: 32,
+            borderRadius: 16,
+            backgroundColor: "#E5F3EC",
+            justifyContent: "center",
+            alignItems: "center",
+            marginRight: 11,
+          }}
+        >
+          <Ionicons name={icon} size={17} color="#399B7C" />
+        </View>
+      )}
 
       <TextInput
         value={value}
         onChangeText={onChange}
         secureTextEntry={secure}
-        placeholderTextColor="#1a4a35/40"
+        placeholderTextColor="#A5ADA6"
         editable={editable}
-        className="flex-1 text-[#1a4a35] p-4"
         style={{
-          fontFamily: "Georgia",
+          flex: 1,
+          color: "#263B31",
+          fontSize: 14,
+          paddingVertical: 14,
+          fontFamily: "System",
         }}
       />
     </View>
@@ -89,9 +117,7 @@ export default function EditProfileModal({
   user,
 }: EditProfileModalProps) {
   const insets = useSafeAreaInsets();
-
   const [saving, setSaving] = useState(false);
-
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [phone, setPhone] = useState("");
@@ -233,11 +259,8 @@ export default function EditProfileModal({
 
       console.log("UPDATED:", res.data);
 
-      Alert.alert("Success", "Profile updated successfully!");
-
+      Keyboard.dismiss();
       onUpdate(res.data.data);
-
-      onClose();
     } catch (error: any) {
       console.log("SAVE ERROR:", error.response?.data || error);
 
@@ -308,28 +331,70 @@ export default function EditProfileModal({
               }}
             />
 
-            {/* ── HEADER ── */}
-            <View className="px-6 pb-4 border-b border-[#1a4a35]/10 flex-row items-center justify-between">
-              <View className="flex-1">
-                <Text
-                  className="text-[#1a4a35] text-xl font-bold"
+            {/* ── ENHANCED HEADER ── */}
+            <View
+              style={{
+                paddingHorizontal: 24,
+                paddingBottom: 17,
+                borderBottomWidth: 1,
+                borderBottomColor: "#E9E5DA",
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
+              <View className="flex-row items-center flex-1">
+                <View
                   style={{
-                    fontFamily: "Georgia",
+                    width: 43,
+                    height: 43,
+                    borderRadius: 15,
+                    backgroundColor: "#E5F3EC",
+                    justifyContent: "center",
+                    alignItems: "center",
+                    marginRight: 12,
                   }}
                 >
-                  Edit Profile
-                </Text>
-                <Text className="text-[#1a4a35]/40 text-xs mt-1">
-                  Update your personal information
-                </Text>
+                  <Ionicons name="person-outline" size={21} color="#399B7C" />
+                </View>
+
+                <View className="flex-1">
+                  <Text
+                    style={{
+                      color: "#1A4A35",
+                      fontSize: 20,
+                      fontWeight: "700",
+                      fontFamily: "Georgia",
+                    }}
+                  >
+                    Edit Profile
+                  </Text>
+
+                  <Text
+                    style={{
+                      color: "#89938D",
+                      fontSize: 11,
+                      marginTop: 3,
+                    }}
+                  >
+                    Manage your personal information
+                  </Text>
+                </View>
               </View>
 
               <TouchableOpacity
                 onPress={onClose}
                 activeOpacity={0.7}
-                className="w-9 h-9 rounded-full bg-[#1a4a35]/08 justify-center items-center"
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: 18,
+                  backgroundColor: "#F0F2EC",
+                  justifyContent: "center",
+                  alignItems: "center",
+                }}
               >
-                <Ionicons name="close" size={20} color="#1a4a35" />
+                <Ionicons name="close" size={19} color="#1A4A35" />
               </TouchableOpacity>
             </View>
 
@@ -371,6 +436,16 @@ export default function EditProfileModal({
                     <Ionicons name="camera" size={14} color="#c9a96e" />
                   </View>
                 </TouchableOpacity>
+                <Text
+                  style={{
+                    color: "#399B7C",
+                    fontSize: 12,
+                    fontWeight: "600",
+                    marginTop: 10,
+                  }}
+                >
+                  Change Profile Photo
+                </Text>
               </View>
 
               {/* ── FORM FIELDS ── */}
@@ -413,30 +488,54 @@ export default function EditProfileModal({
               {/* ── CHANGE PASSWORD TOGGLE ── */}
               <TouchableOpacity
                 onPress={() => setShowPasswordFields(!showPasswordFields)}
-                activeOpacity={0.75}
-                className="flex-row items-center justify-between py-3"
+                activeOpacity={0.8}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  backgroundColor: "#FFFDF8",
+                  borderWidth: 1,
+                  borderColor: "#E7E8DE",
+                  borderRadius: 15,
+                  padding: 14,
+                  marginTop: 5,
+                  marginBottom: 12,
+                }}
               >
-                <View className="flex-row items-center gap-3">
-                  <View className="w-8 h-8 rounded-full bg-[#1a4a35]/10 justify-center items-center">
+                <View className="flex-row items-center flex-1">
+                  <View
+                    style={{
+                      width: 38,
+                      height: 38,
+                      borderRadius: 19,
+                      backgroundColor: "#E5F3EC",
+                      justifyContent: "center",
+                      alignItems: "center",
+                      marginRight: 12,
+                    }}
+                  >
                     <Ionicons
                       name="lock-closed-outline"
-                      size={16}
-                      color="#c9a96e"
+                      size={18}
+                      color="#399B7C"
                     />
                   </View>
 
-                  <Text
-                    className="text-[#1a4a35] font-medium"
-                    style={{ fontFamily: "Georgia" }}
-                  >
-                    Change Password
-                  </Text>
+                  <View className="flex-1">
+                    <Text className="text-[#1A4A35] text-sm font-bold">
+                      Change Password
+                    </Text>
+
+                    <Text className="text-[#89938D] text-xs mt-1">
+                      Update your account password
+                    </Text>
+                  </View>
                 </View>
 
                 <Ionicons
                   name={showPasswordFields ? "chevron-up" : "chevron-down"}
-                  size={20}
-                  color="#1a4a35"
+                  size={19}
+                  color="#399B7C"
                 />
               </TouchableOpacity>
 
@@ -460,17 +559,29 @@ export default function EditProfileModal({
                 </View>
               )}
 
-              {/* ── ACTION BUTTONS ── */}
-              <View className="flex-row gap-3 mt-6">
+              {/* ── ENHANCED ACTION BUTTONS ── */}
+              <View className="flex-row gap-3 mt-5 mb-2">
                 <TouchableOpacity
                   onPress={onClose}
                   disabled={saving}
                   activeOpacity={0.8}
-                  className="flex-1 py-4 rounded-2xl border border-[#1a4a35]/20 bg-white"
+                  style={{
+                    flex: 1,
+                    paddingVertical: 16,
+                    borderRadius: 15,
+                    backgroundColor: "#FFFDF8",
+                    borderWidth: 1,
+                    borderColor: "#DDE3D9",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
                 >
                   <Text
-                    className="text-[#1a4a35] text-center font-medium"
-                    style={{ fontFamily: "Georgia" }}
+                    style={{
+                      color: "#1A4A35",
+                      fontSize: 14,
+                      fontWeight: "600",
+                    }}
                   >
                     Cancel
                   </Text>
@@ -480,17 +591,42 @@ export default function EditProfileModal({
                   onPress={handleSave}
                   disabled={saving}
                   activeOpacity={0.85}
-                  className="flex-1 py-4 rounded-2xl bg-[#1a4a35]"
+                  style={{
+                    flex: 1.4,
+                    paddingVertical: 16,
+                    borderRadius: 15,
+                    backgroundColor: saving ? "#718B7C" : "#1A4A35",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flexDirection: "row",
+                    shadowColor: "#1A4A35",
+                    shadowOffset: { width: 0, height: 4 },
+                    shadowOpacity: 0.15,
+                    shadowRadius: 6,
+                    elevation: 3,
+                  }}
                 >
                   {saving ? (
-                    <ActivityIndicator size="small" color="#c9a96e" />
+                    <ActivityIndicator size="small" color="#FAF8F3" />
                   ) : (
-                    <Text
-                      className="text-white text-center font-bold"
-                      style={{ fontFamily: "Georgia" }}
-                    >
-                      Save Changes
-                    </Text>
+                    <>
+                      <Ionicons
+                        name="checkmark-circle-outline"
+                        size={18}
+                        color="#D8EDE1"
+                        style={{ marginRight: 7 }}
+                      />
+
+                      <Text
+                        style={{
+                          color: "#FFFFFF",
+                          fontSize: 14,
+                          fontWeight: "700",
+                        }}
+                      >
+                        Save Changes
+                      </Text>
+                    </>
                   )}
                 </TouchableOpacity>
               </View>

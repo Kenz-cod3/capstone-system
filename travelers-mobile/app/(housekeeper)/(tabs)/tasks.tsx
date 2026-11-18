@@ -3,7 +3,6 @@ import {
   Text,
   FlatList,
   TouchableOpacity,
-  ActivityIndicator,
   RefreshControl,
   TextInput,
   Image,
@@ -23,6 +22,8 @@ import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import api from "@/services/api";
 
 import * as ImagePicker from "expo-image-picker";
+import PageLoader from "@/components/PageLoader";
+
 type FilterKey = "all" | "preparing" | "ongoing" | "maintenance";
 
 const STATUS_META: Record<
@@ -1654,19 +1655,7 @@ export default function Tasks() {
             justifyContent: "center",
           }}
         >
-          <ActivityIndicator size="large" color="#1F6E52" />
-
-          <Text
-            style={{
-              color: "#8A918D",
-
-              fontSize: 11,
-
-              marginTop: 12,
-            }}
-          >
-            Loading ongoing tasks...
-          </Text>
+          <PageLoader label="Loading tasks..." size={120} />
         </View>
       ) : visibleTasks.length === 0 ? (
         <View
