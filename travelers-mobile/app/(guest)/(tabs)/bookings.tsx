@@ -10,6 +10,8 @@ import {
   Modal,
   ScrollView,
   Alert,
+  Animated,
+  Easing,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useEffect, useRef, useState } from "react";
@@ -17,6 +19,8 @@ import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import api from "@/services/api";
+
+import PageLoader from "@/components/PageLoader";
 
 const STATUS_CONFIG = {
   pending: {
@@ -57,11 +61,7 @@ const STATUS_CONFIG = {
   },
 };
 
-// =========================================================
-// WAITING-FOR-CONFIRMATION HELPERS
-// =========================================================
-
-const CONFIRM_WITHIN_MINUTES = 15; // adjust to your staff's realistic response time
+const CONFIRM_WITHIN_MINUTES = 15;
 
 const AWAITING_CONFIG = {
   bg: "rgba(217,119,6,0.85)",
@@ -102,7 +102,6 @@ const getPaidPayment = (b: any) =>
         .trim() === "paid",
   );
 
-// Pending booking that already has a paid payment = waiting for staff
 const isAwaitingConfirmation = (b: any) =>
   getBookingStatus(b) === "pending" && !!getPaidPayment(b);
 
@@ -128,20 +127,91 @@ const getConfirmationInfo = (b: any, now: number) => {
   };
 };
 
+// Bar-style spinner (|||||) that rotates in steps, like the iOS spinner
+function BarSpinner({
+  size = 20,
+  color = "#b45309",
+  bars = 12,
+}: {
+  size?: number;
+  color?: string;
+  bars?: number;
+}) {
+  const spin = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.timing(spin, {
+        toValue: 1,
+        duration: 1000,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [spin]);
+
+  // Step the rotation so the bars "tick" around instead of gliding
+  const inputRange: number[] = [];
+  const outputRange: string[] = [];
+  for (let i = 0; i < bars; i++) {
+    inputRange.push(i / bars, (i + 1) / bars - 0.0001);
+    outputRange.push(`${(360 / bars) * i}deg`, `${(360 / bars) * i}deg`);
+  }
+  inputRange.push(1);
+  outputRange.push("360deg");
+
+  const rotate = spin.interpolate({ inputRange, outputRange });
+
+  const barWidth = Math.max(2, Math.round(size / 9));
+  const barHeight = Math.round(size * 0.28);
+
+  return (
+    <Animated.View
+      style={{
+        width: size,
+        height: size,
+        transform: [{ rotate }],
+      }}
+    >
+      {Array.from({ length: bars }).map((_, i) => (
+        <View
+          key={i}
+          style={{
+            position: "absolute",
+            width: size,
+            height: size,
+            alignItems: "center",
+            transform: [{ rotate: `${(360 / bars) * i}deg` }],
+          }}
+        >
+          <View
+            style={{
+              width: barWidth,
+              height: barHeight,
+              borderRadius: barWidth / 2,
+              backgroundColor: color,
+              opacity: 0.15 + (0.85 * i) / (bars - 1),
+            }}
+          />
+        </View>
+      ))}
+    </Animated.View>
+  );
+}
+
 function ConfirmationBanner({ booking, now }: { booking: any; now: number }) {
   const status = getBookingStatus(booking);
   const { awaiting, waitedMs, overExpected, confirmDurationMs } =
     getConfirmationInfo(booking, now);
 
-  // Paid, waiting for staff
   if (awaiting) {
     return (
-      <View className="flex-row items-start bg-amber-50 border border-amber-200 rounded-xl px-3 py-3 mb-4">
-        <ActivityIndicator
-          size="small"
-          color="#b45309"
-          style={{ marginTop: 2 }}
-        />
+      <View className="flex-row items-center bg-amber-50 border border-amber-200 rounded-xl px-3 py-3 mb-4">
+        <View style={{ justifyContent: "center", alignItems: "center" }}>
+          <BarSpinner size={20} color="#b45309" />
+        </View>
         <View className="flex-1 ml-3">
           <Text className="text-amber-800 text-xs font-bold">
             Payment received. Waiting for staff confirmation.
@@ -161,7 +231,6 @@ function ConfirmationBanner({ booking, now }: { booking: any; now: number }) {
     );
   }
 
-  // Confirmed — show how long it took
   if (
     status === "confirmed" &&
     confirmDurationMs !== null &&
@@ -177,7 +246,6 @@ function ConfirmationBanner({ booking, now }: { booking: any; now: number }) {
     );
   }
 
-  // Pending, unpaid
   if (status === "pending") {
     return (
       <View className="bg-gray-50 border border-gray-200 rounded-xl px-3 py-3 mb-4">
@@ -199,7 +267,6 @@ export default function Bookings() {
   const [refreshing, setRefreshing] = useState(false);
   const [currentTime, setCurrentTime] = useState(Date.now());
 
-  // Keeps "Paid X ago" fresh
   useEffect(() => {
     const interval = setInterval(() => {
       setCurrentTime(Date.now());
@@ -213,20 +280,14 @@ export default function Bookings() {
   const [page, setPage] = useState(1);
   const [lastPage, setLastPage] = useState(1);
 
-  // BOOKING DETAILS MODAL
   const [selectedBooking, setSelectedBooking] = useState<any>(null);
   const [showBookingDetails, setShowBookingDetails] = useState(false);
 
-  // Prevent unnecessary refetch
   const hasLoadedBookings = useRef(false);
   const previousFilter = useRef(filter);
   const previousPage = useRef(page);
 
   const insets = useSafeAreaInsets();
-
-  // =========================================================
-  // FETCH BOOKINGS
-  // =========================================================
 
   const fetchBookings = async (
     currentPage = 1,
@@ -234,12 +295,10 @@ export default function Bookings() {
     isBackground = false,
   ) => {
     try {
+      // Full-page loader is only for the very first load (loading starts true).
+      // Every later fetch only shows the loader inside the list area.
       if (!isRefreshing && !isBackground) {
-        if (data.length === 0) {
-          setLoading(true);
-        } else {
-          setContentLoading(true);
-        }
+        setContentLoading(true);
       }
 
       const endpoint =
@@ -262,7 +321,6 @@ export default function Bookings() {
 
       setData(sortedBookings);
 
-      // Keep the open details modal in sync with fresh data
       setSelectedBooking((prev: any) =>
         prev ? (sortedBookings.find((b) => b.id === prev.id) ?? prev) : prev,
       );
@@ -278,14 +336,9 @@ export default function Bookings() {
     }
   };
 
-  // =========================================================
-  // REFRESH
-  // =========================================================
-
   const onRefresh = async () => {
     try {
       setRefreshing(true);
-
       await fetchBookings(page, true);
     } catch (e) {
       console.log(e);
@@ -293,10 +346,6 @@ export default function Bookings() {
       setRefreshing(false);
     }
   };
-
-  // =========================================================
-  // INITIAL LOAD / FILTER / PAGE
-  // =========================================================
 
   useEffect(() => {
     const filterChanged = previousFilter.current !== filter;
@@ -317,13 +366,14 @@ export default function Bookings() {
       previousFilter.current = filter;
       previousPage.current = page;
 
+      // Header + tabs stay on screen. Only the list area shows the loader
+      // when the user switches between Active ↔ History.
+      setData([]);
+      setContentLoading(true);
+
       fetchBookings(page);
     }
   }, [filter, page]);
-
-  // =========================================================
-  // AUTO-REFRESH WHILE A PAID BOOKING AWAITS CONFIRMATION
-  // =========================================================
 
   const hasAwaiting = data.some(isAwaitingConfirmation);
 
@@ -335,25 +385,15 @@ export default function Bookings() {
     return () => clearInterval(t);
   }, [hasAwaiting, page, filter]);
 
-  // =========================================================
-  // FILTER DATA
-  // =========================================================
-
   const filteredData = data.filter((item) => {
     const status = getBookingStatus(item);
 
     if (filter === "active") {
-      // Active = pending, confirmed, checked_in
       return !["checked_out", "refunded", "cancelled"].includes(status);
     }
 
-    // History = checked_out, refunded, cancelled
     return ["checked_out", "refunded", "cancelled"].includes(status);
   });
-
-  // =========================================================
-  // FORMAT PRICE
-  // =========================================================
 
   const formatPrice = (price: number) =>
     new Intl.NumberFormat("en-PH", {
@@ -361,10 +401,6 @@ export default function Bookings() {
       currency: "PHP",
       minimumFractionDigits: 0,
     }).format(Number(price || 0));
-
-  // =========================================================
-  // FORMAT DATE
-  // =========================================================
 
   const formatDate = (dateStr: string) => {
     if (!dateStr) return "—";
@@ -376,41 +412,21 @@ export default function Bookings() {
     });
   };
 
-  // =========================================================
-  // OPEN DETAILS
-  // =========================================================
-
   const handleViewDetails = (booking: any) => {
     setSelectedBooking(booking);
     setShowBookingDetails(true);
   };
-
-  // =========================================================
-  // CLOSE DETAILS
-  // =========================================================
 
   const closeBookingDetails = () => {
     setShowBookingDetails(false);
     setSelectedBooking(null);
   };
 
-  // =========================================================
-  // CHECK IF BOOKING NEEDS PAYMENT
-  // =========================================================
-
   const needsPayment = (booking: any) => {
     if (!booking) return false;
-
-    // Only pending bookings need payment
     if (getBookingStatus(booking) !== "pending") return false;
-
-    // Check if there's any paid payment
     return !getPaidPayment(booking);
   };
-
-  // =========================================================
-  // CANCEL BOOKING
-  // =========================================================
 
   const handleCancelBooking = (booking: any) => {
     Alert.alert(
@@ -452,10 +468,6 @@ export default function Bookings() {
     );
   };
 
-  // =========================================================
-  // CONTINUE PAYMENT
-  // =========================================================
-
   const handleContinuePayment = (booking: any) => {
     const room = booking.booked_rooms?.[0]?.room || booking.rooms?.[0];
     const bookedRoom = booking.booked_rooms?.[0];
@@ -479,22 +491,24 @@ export default function Bookings() {
   };
 
   // =========================================================
-  // LOADING
+  // PAGE LOADER — exact same pattern as Home.tsx
+  // Shows on: first load OR every filter change (Active ↔ History)
   // =========================================================
 
   if (loading) {
     return (
-      <View className="flex-1 justify-center items-center bg-[#faf8f3]">
-        <View className="w-16 h-16 rounded-full border border-[#1a4a35]/20 justify-center items-center mb-5">
-          <ActivityIndicator size="large" color="#1a4a35" />
-        </View>
+      <View style={{ flex: 1, backgroundColor: "#faf8f3" }}>
+        <StatusBar
+          barStyle="dark-content"
+          backgroundColor="transparent"
+          translucent
+        />
 
-        <Text
-          className="text-[#1a4a35] text-base tracking-widest uppercase"
-          style={{ fontFamily: "Georgia" }}
-        >
-          Loading bookings
-        </Text>
+        <PageLoader
+          label="Loading bookings..."
+          size={120}
+          backgroundColor="#faf8f3"
+        />
       </View>
     );
   }
@@ -547,7 +561,6 @@ export default function Bookings() {
           </TouchableOpacity>
         </View>
 
-        {/* FILTER */}
         <View className="flex-row bg-white/10 rounded-2xl p-1 border border-white/10">
           {(["active", "history"] as const).map((tab) => (
             <TouchableOpacity
@@ -576,8 +589,7 @@ export default function Bookings() {
         </View>
       </LinearGradient>
 
-      {/* CONTENT LOADING */}
-      {contentLoading && (
+      {contentLoading && filteredData.length > 0 && (
         <View className="absolute top-[220px] left-0 right-0 z-50 items-center">
           <View className="bg-white px-4 py-2 rounded-full shadow">
             <ActivityIndicator size="small" color="#1a4a35" />
@@ -585,7 +597,6 @@ export default function Bookings() {
         </View>
       )}
 
-      {/* BOOKING LIST */}
       <FlatList
         data={filteredData}
         keyExtractor={(item) => item.id.toString()}
@@ -599,12 +610,37 @@ export default function Bookings() {
             tintColor="#1a4a35"
           />
         }
-        contentContainerStyle={{
-          padding: 20,
-          paddingBottom: 120 + insets.bottom,
-          gap: 16,
-        }}
+        contentContainerStyle={
+          contentLoading && filteredData.length === 0
+            ? {
+                // loading state: fill the list area and center the loader
+                flexGrow: 1,
+                justifyContent: "center",
+                alignItems: "center",
+                paddingBottom: insets.bottom + 60,
+              }
+            : {
+                padding: 20,
+                paddingBottom: 120 + insets.bottom,
+                gap: 16,
+              }
+        }
         ListEmptyComponent={
+          contentLoading ? (
+            <View
+              style={{
+                flex: 1,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <PageLoader
+                label="Loading bookings..."
+                size={120}
+                backgroundColor="#faf8f3"
+              />
+            </View>
+          ) : (
           <View className="items-center justify-center py-24 px-8">
             <View className="w-20 h-20 rounded-full bg-[#1a4a35]/06 border border-[#1a4a35]/10 justify-center items-center mb-5">
               <Ionicons
@@ -630,6 +666,7 @@ export default function Bookings() {
                 : "Your past bookings will appear here"}
             </Text>
           </View>
+          )
         }
         renderItem={({ item }) => {
           const room = item.booked_rooms?.[0]?.room || item.rooms?.[0];
@@ -689,7 +726,6 @@ export default function Bookings() {
                 elevation: 3,
               }}
             >
-              {/* ROOM IMAGE */}
               <View className="relative">
                 <Image
                   source={{
@@ -706,7 +742,6 @@ export default function Bookings() {
                   className="absolute bottom-0 left-0 right-0 h-24"
                 />
 
-                {/* STATUS */}
                 <View
                   className="absolute top-4 left-4 flex-row items-center gap-1.5 px-3 py-1 rounded-full"
                   style={{ backgroundColor: s.bg }}
@@ -723,7 +758,6 @@ export default function Bookings() {
                   </Text>
                 </View>
 
-                {/* ROOM NUMBER / PRICE */}
                 <View className="absolute bottom-4 left-4 right-4 flex-row justify-between items-end">
                   <View>
                     <Text className="text-white/60 text-[10px] tracking-widest uppercase mb-0.5">
@@ -744,7 +778,6 @@ export default function Bookings() {
                         {roomCount} rooms booked
                       </Text>
                     )}
-                    
                   </View>
 
                   <Text
@@ -756,7 +789,6 @@ export default function Bookings() {
                 </View>
               </View>
 
-              {/* CARD BODY */}
               <View className="px-5 py-4">
                 <View className="flex-row items-center gap-3 mb-4">
                   <View className="flex-1">
@@ -790,14 +822,11 @@ export default function Bookings() {
                   </View>
                 </View>
 
-                {/* CONFIRMATION STATUS BANNER */}
                 <ConfirmationBanner booking={item} now={currentTime} />
 
                 <View className="h-px bg-[#1a4a35]/06 mb-4" />
 
-                {/* BUTTONS */}
                 <View className="flex-row gap-2">
-                  {/* VIEW DETAILS */}
                   <TouchableOpacity
                     activeOpacity={0.85}
                     onPress={() => handleViewDetails(item)}
@@ -823,7 +852,6 @@ export default function Bookings() {
                     </LinearGradient>
                   </TouchableOpacity>
 
-                  {/* CONTINUE PAYMENT — only for pending unpaid */}
                   {shouldPay && (
                     <TouchableOpacity
                       activeOpacity={0.85}
@@ -837,7 +865,6 @@ export default function Bookings() {
                     </TouchableOpacity>
                   )}
 
-                  {/* CANCEL — only for pending */}
                   {isPending && (
                     <TouchableOpacity
                       activeOpacity={0.85}
@@ -854,9 +881,6 @@ export default function Bookings() {
         }}
       />
 
-      {/* ========================================================= */}
-      {/* BOOKING DETAILS MODAL                                     */}
-      {/* ========================================================= */}
       <Modal
         visible={showBookingDetails}
         transparent
@@ -871,7 +895,6 @@ export default function Bookings() {
               paddingBottom: Math.max(20, insets.bottom + 10),
             }}
           >
-            {/* MODAL HEADER */}
             <View className="flex-row items-center justify-between mb-6">
               <View className="flex-1">
                 <Text
@@ -934,10 +957,6 @@ export default function Bookings() {
                 ? String(paymentStatus).toUpperCase()
                 : "—";
 
-              // =========================================================
-              // ALL ROOMS INCLUDED IN THIS BOOKING
-              // =========================================================
-
               const bookedRooms = Array.isArray(selectedBooking?.booked_rooms)
                 ? selectedBooking.booked_rooms
                 : Array.isArray(selectedBooking?.bookedRooms)
@@ -965,7 +984,6 @@ export default function Bookings() {
                   showsVerticalScrollIndicator={false}
                   contentContainerStyle={{ paddingBottom: 20 }}
                 >
-                  {/* STATUS */}
                   <View className="flex-row items-center justify-between py-4 border-b border-[#1a4a35]/10">
                     <Text className="text-[#1a4a35]/50 text-sm">Status</Text>
 
@@ -979,7 +997,6 @@ export default function Bookings() {
                     </View>
                   </View>
 
-                  {/* CONFIRMATION STATUS BANNER */}
                   <View className="pt-4">
                     <ConfirmationBanner
                       booking={selectedBooking}
@@ -987,7 +1004,6 @@ export default function Bookings() {
                     />
                   </View>
 
-                  {/* BOOKING REFERENCE */}
                   <View className="py-5 border-b border-[#1a4a35]/10">
                     <Text className="text-[#1a4a35]/45 text-xs mb-1">
                       Booking Reference
@@ -999,10 +1015,6 @@ export default function Bookings() {
                       {selectedBooking?.booking_reference || "—"}
                     </Text>
                   </View>
-
-                  {/* ===================================================== */}
-                  {/* ALL BOOKED ROOMS AND THEIR STAY INFORMATION           */}
-                  {/* ===================================================== */}
 
                   <View className="py-5 border-b border-[#1a4a35]/10">
                     {bookedRooms.length > 0 ? (
@@ -1057,7 +1069,6 @@ export default function Bookings() {
                             key={bookedRoom.id ?? `${roomNumber}-${index}`}
                             className="mb-5"
                           >
-                            {/* ROOM DETAILS */}
                             <View className="flex-row justify-between items-start">
                               <View className="flex-1">
                                 <Text className="text-[#1a4a35] text-base font-bold">
@@ -1078,7 +1089,6 @@ export default function Bookings() {
                               </Text>
                             </View>
 
-                            {/* STAY INFORMATION */}
                             <View className="bg-[#1a4a35]/[0.04] rounded-xl p-3 mt-4">
                               <Text className="text-[#1a4a35]/45 text-[10px] uppercase mb-3">
                                 Stay Information
@@ -1129,7 +1139,6 @@ export default function Bookings() {
                               </View>
                             </View>
 
-                            {/* SEPARATOR BETWEEN ROOMS */}
                             {index !== bookedRooms.length - 1 && (
                               <View className="h-px bg-[#1a4a35]/10 mt-5" />
                             )}
@@ -1143,7 +1152,6 @@ export default function Bookings() {
                     )}
                   </View>
 
-                  {/* PAYMENT */}
                   <View className="py-5 border-b border-[#1a4a35]/10">
                     <Text className="text-[#1a4a35]/45 text-xs mb-4">
                       Payment
@@ -1225,7 +1233,6 @@ export default function Bookings() {
                     )}
                   </View>
 
-                  {/* TOTAL */}
                   <View className="py-5">
                     <View className="flex-row justify-between items-center">
                       <View>
@@ -1246,9 +1253,7 @@ export default function Bookings() {
                     </View>
                   </View>
 
-                  {/* ACTION BUTTONS */}
                   <View className="gap-3 mt-1">
-                    {/* CONTINUE PAYMENT */}
                     {canPay && (
                       <TouchableOpacity
                         onPress={() => handleContinuePayment(selectedBooking)}
@@ -1274,7 +1279,6 @@ export default function Bookings() {
                     )}
 
                     <View className="flex-row gap-3">
-                      {/* CANCEL - PENDING ONLY */}
                       {canCancel && (
                         <TouchableOpacity
                           onPress={() => handleCancelBooking(selectedBooking)}
@@ -1287,7 +1291,6 @@ export default function Bookings() {
                         </TouchableOpacity>
                       )}
 
-                      {/* CLOSE */}
                       <TouchableOpacity
                         onPress={closeBookingDetails}
                         activeOpacity={0.85}

@@ -13,11 +13,15 @@ class PasswordResetToken extends Model
         'token',
         'expires_at',
         'used_at',
+        'verified_at',
+        'attempts',
     ];
 
     protected $casts = [
         'expires_at' => 'datetime',
-        'used_at'    => 'datetime',
+        'used_at' => 'datetime',
+        'verified_at' => 'datetime',
+        'attempts' => 'integer',
     ];
 
     public function user()

@@ -9,11 +9,12 @@ class Shift extends Model
     protected $fillable = [
         'shift_number',
         'opened_by',
+        'department',
         'starting_cash',
         'expected_cash',
         'closed_cash',
         'opened_at',
-        'closed_at'
+        'closed_at',
     ];
 
     public function transactions()
@@ -29,5 +30,10 @@ class Shift extends Model
     public function openedBy()
     {
         return $this->belongsTo(User::class, 'opened_by');
+    }
+
+    public function orderPayments()
+    {
+        return $this->hasMany(OrderPayment::class);
     }
 }

@@ -17,6 +17,18 @@ Route::get(
     [MenuItemController::class, 'available']
 );
 
+// Dapat NASA ITAAS ng apiResource('orders') ang mga ito, kung hindi ay mababasa
+// ang "shift-summary" / "stats" bilang {order} at 404 ang lalabas
+Route::get(
+    'orders/shift-summary',
+    [OrderController::class, 'shiftSummary']
+);
+
+Route::get(
+    'orders/stats',
+    [OrderController::class, 'stats']
+);
+
 Route::apiResource('orders', OrderController::class);
 
 Route::apiResource(

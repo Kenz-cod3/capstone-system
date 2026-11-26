@@ -122,7 +122,6 @@ export default function ExtendStayModal({
             cancelText="Cancel"
             centered
             width={440}
-            confirmLoading={submitting}
             okButtonProps={{
                 style: { background: MINT_GREEN, borderColor: MINT_GREEN },
                 disabled:

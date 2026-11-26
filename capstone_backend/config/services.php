@@ -41,4 +41,10 @@ return [
         'webhook_secret' => env('PAYMONGO_WEBHOOK_SECRET'),
     ],
 
+    'sms_gateway' => [
+        'url'  => env('SMS_GATEWAY_URL'),
+        'user' => env('SMS_GATEWAY_USER'),
+        'pass' => env('SMS_GATEWAY_PASS'),
+    ],
+
 ];

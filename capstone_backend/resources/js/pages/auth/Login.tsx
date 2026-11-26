@@ -26,14 +26,17 @@ interface LoginResponse {
 
 export default function Login() {
     const navigate = useNavigate();
+
     const [email, setEmail] = useState<string>("");
     const [password, setPassword] = useState<string>("");
     const [showPassword, setShowPassword] = useState<boolean>(false);
     const [remember, setRemember] = useState<boolean>(false);
     const [loading, setLoading] = useState<boolean>(false);
     const [error, setError] = useState<string>("");
+    const [invalidCredentials, setInvalidCredentials] =
+        useState<boolean>(false);
 
-    // --- Slideshow state ---
+    // Slideshow state
     const slides: string[] = [login, login1];
     const SLIDE_DURATION = 20000;
     const [slideIndex, setSlideIndex] = useState<number>(0);
@@ -42,35 +45,50 @@ export default function Login() {
         const interval = setInterval(() => {
             setSlideIndex((prev: number) => (prev + 1) % slides.length);
         }, SLIDE_DURATION);
+
         return () => clearInterval(interval);
     }, [slides.length]);
 
-    // check kung may existing session, redirect base sa role
+    // Check existing session
     useEffect(() => {
         const storedUser = localStorage.getItem("user");
         if (!storedUser) return;
 
-        const user: AuthUser = JSON.parse(storedUser);
-        const currentPath = window.location.pathname;
+        try {
+            const user: AuthUser = JSON.parse(storedUser);
+            const currentPath = window.location.pathname;
 
-        if (user.role === "admin" && currentPath !== "/dashboard") {
-            window.location.replace("/dashboard");
-        }
-        if (user.role === "staff" && currentPath !== "/staff") {
-            window.location.replace("/staff");
-        }
-        if (user.role === "cashier" && currentPath !== "/restaurant") {
-            window.location.replace("/restaurant");
-        }
-        if (user.role === "guest" && currentPath !== "/guest") {
-            window.location.replace("/guest");
+            if (user.role === "admin" && currentPath !== "/dashboard") {
+                window.location.replace("/dashboard");
+            } else if (user.role === "staff" && currentPath !== "/staff") {
+                window.location.replace("/staff");
+            } else if (
+                user.role === "cashier" &&
+                currentPath !== "/restaurant"
+            ) {
+                window.location.replace("/restaurant");
+            } else if (user.role === "guest" && currentPath !== "/guest") {
+                api.get("/incidents/my-unsettled")
+                    .then((r) => Array.isArray(r.data) && r.data.length > 0)
+                    .catch(() => false)
+                    .then((has) =>
+                        window.location.replace(
+                            has ? "/guest/damage-fees" : "/guest-dashboard",
+                        ),
+                    );
+            }
+        } catch (err) {
+            console.error("Stored user error:", err);
+            localStorage.removeItem("user");
         }
     }, []);
 
     const handleLogin = async (e: React.FormEvent) => {
         e.preventDefault();
+
         setLoading(true);
         setError("");
+        setInvalidCredentials(false);
 
         try {
             const res = await api.post<LoginResponse>("/auth/login", {
@@ -78,6 +96,7 @@ export default function Login() {
                 password,
                 remember,
             });
+
             const user = res.data.user;
             const token = res.data.token;
 
@@ -95,7 +114,19 @@ export default function Login() {
             } else if (user.role === "cashier") {
                 window.location.replace("/restaurant");
             } else if (user.role === "guest") {
-                window.location.replace("/guest-dashboard");
+                let hasUnsettled = false;
+
+                try {
+                    const feeRes = await api.get("/incidents/my-unsettled");
+                    hasUnsettled =
+                        Array.isArray(feeRes.data) && feeRes.data.length > 0;
+                } catch (err) {
+                    console.error("Unsettled fees error:", err);
+                }
+
+                window.location.replace(
+                    hasUnsettled ? "/guest/damage-fees" : "/guest-dashboard",
+                );
             } else {
                 setError("Access denied.");
                 localStorage.clear();
@@ -109,41 +140,96 @@ export default function Login() {
                 );
                 return;
             }
+
             if (err.response?.data?.message === "Account inactive") {
-                navigate("/account-deactivated", { state: { email } });
+                navigate("/account-deactivated", {
+                    state: { email },
+                });
                 return;
             }
-            setError(err.response?.data?.message || "Login failed");
+
+            // Mark both fields as invalid
+            setInvalidCredentials(true);
+
+            setError(
+                err.response?.data?.message ||
+                    "Invalid email or password. Please try again.",
+            );
         } finally {
             setLoading(false);
         }
     };
+
+    // Clear invalid styling when user edits either field
+    const handleEmailChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        setEmail(e.target.value);
+        setInvalidCredentials(false);
+        if (error) setError("");
+    };
+
+    const handlePasswordChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        setPassword(e.target.value);
+        setInvalidCredentials(false);
+        if (error) setError("");
+    };
+
+    const inputClass = (isInvalid: boolean, hasPassword: boolean = false) =>
+        `peer w-full h-12 ${hasPassword ? "pl-9 pr-9" : "pl-9 pr-3"} rounded-lg border bg-[#ffffff] text-[#1B2B27] outline-none transition-all ${
+            isInvalid
+                ? "border-red-500 focus:border-red-500 focus:ring-1 focus:ring-red-500"
+                : "border-[#1B2B27]/30 focus:border-[#C89B5A] focus:ring-1 focus:ring-[#C89B5A]"
+        }`;
 
     return (
         <div
             className="min-h-dvh flex flex-col bg-[#F7F4EF] text-[#1B2B27] antialiased"
             style={{
                 fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
+                colorScheme: "light",
             }}
         >
             <style>{`
-                .font-display { font-family: 'Playfair Display', Georgia, 'Times New Roman', serif; }
-                .font-script { font-family: Georgia, 'Times New Roman', serif; font-style: italic; }
+                .font-display {
+                    font-family: 'Playfair Display', Georgia, 'Times New Roman', serif;
+                }
+
+                .font-script {
+                    font-family: Georgia, 'Times New Roman', serif;
+                    font-style: italic;
+                }
+
                 @keyframes panLTR {
                     from { object-position: left center; }
-                    to   { object-position: right center; }
+                    to { object-position: right center; }
                 }
+
                 @keyframes panRTL {
                     from { object-position: right center; }
-                    to   { object-position: left center; }
+                    to { object-position: left center; }
                 }
-                .pan-ltr { animation: panLTR ${SLIDE_DURATION}ms linear forwards; }
-                .pan-rtl { animation: panRTL ${SLIDE_DURATION}ms linear forwards; }
+
+                .pan-ltr {
+                    animation: panLTR ${SLIDE_DURATION}ms linear forwards;
+                }
+
+                .pan-rtl {
+                    animation: panRTL ${SLIDE_DURATION}ms linear forwards;
+                }
+
                 @keyframes fadeUp {
-                    from { opacity: 0; transform: translateY(12px); }
-                    to { opacity: 1; transform: translateY(0); }
+                    from {
+                        opacity: 0;
+                        transform: translateY(12px);
+                    }
+                    to {
+                        opacity: 1;
+                        transform: translateY(0);
+                    }
                 }
-                .animate-fade-up { animation: fadeUp 0.7s ease-out both; }
+
+                .animate-fade-up {
+                    animation: fadeUp 0.7s ease-out both;
+                }
             `}</style>
 
             {/* MAIN */}
@@ -168,7 +254,7 @@ export default function Login() {
                             />
                         ))}
 
-                        {/* Warm ink overlay — matches landing hero */}
+                        {/* Overlay */}
                         <div className="absolute inset-0 bg-gradient-to-r from-[#1B2B27]/90 via-[#1B2B27]/55 to-[#1B2B27]/15" />
 
                         {/* Slide indicator dots */}
@@ -207,11 +293,13 @@ export default function Login() {
                                 </em>
                                 .
                             </h1>
+
                             <p className="font-script text-lg text-[#F7F4EF]/85 leading-snug max-w-xs">
                                 "More than just a place to stay —
                                 <br />
                                 it's a home for every traveler."
                             </p>
+
                             <div className="flex items-center gap-2 pt-1">
                                 <span className="h-px w-6 bg-[#C89B5A]" />
                                 <span className="text-[10px] tracking-[0.2em] uppercase text-white/60">
@@ -225,6 +313,7 @@ export default function Login() {
                             <div className="h-9 w-9 rounded-lg bg-[#C89B5A]/20 flex items-center justify-center shrink-0">
                                 <ShieldCheck className="h-5 w-5 text-[#C89B5A]" />
                             </div>
+
                             <div className="flex flex-col gap-0.5">
                                 <p className="text-xs font-semibold leading-snug">
                                     Secure access
@@ -251,16 +340,19 @@ export default function Login() {
                                         Sign in
                                     </span>
                                 </div>
+
                                 <h2 className="font-display text-3xl lg:text-4xl leading-tight text-[#1B2B27]">
                                     Login to your
                                     <br />
                                     account.
                                 </h2>
+
                                 <p className="text-[14px] text-[#1B2B27]/55 leading-relaxed">
                                     Enter your email below to continue.
                                 </p>
                             </div>
 
+                            {/* Error message */}
                             {error && (
                                 <div className="bg-red-50 border-l-2 border-red-400 text-red-700 p-3 rounded-md text-sm">
                                     {error}
@@ -268,33 +360,54 @@ export default function Login() {
                             )}
 
                             <div className="space-y-5">
-                                {/* Email — floating label */}
+                                {/* Email */}
                                 <div className="relative">
-                                    <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#1B2B27]/40 peer-focus:text-[#C89B5A] z-10 transition-colors" />
+                                    <Mail
+                                        className={`absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 z-10 transition-colors ${
+                                            invalidCredentials
+                                                ? "text-red-500"
+                                                : "text-[#1B2B27]/40 peer-focus:text-[#C89B5A]"
+                                        }`}
+                                    />
+
                                     <input
                                         id="email"
                                         type="email"
                                         placeholder=" "
                                         value={email}
-                                        onChange={(
-                                            e: React.ChangeEvent<HTMLInputElement>,
-                                        ) => setEmail(e.target.value)}
-                                        className="peer w-full h-12 pl-9 pr-3 rounded-lg border border-[#1B2B27]/12 bg-white text-[#1B2B27] outline-none transition-colors focus:border-[#C89B5A] focus:ring-0"
+                                        onChange={handleEmailChange}
+                                        className={inputClass(
+                                            invalidCredentials,
+                                        )}
                                         required
                                     />
+
                                     <label
                                         htmlFor="email"
-                                        className="absolute left-9 top-1/2 -translate-y-1/2 bg-white px-1 text-[#1B2B27]/45 text-sm transition-all duration-150 pointer-events-none
-                                            peer-focus:top-0 peer-focus:left-3 peer-focus:text-xs peer-focus:text-[#C89B5A]
-                                            peer-[:not(:placeholder-shown)]:top-0 peer-[:not(:placeholder-shown)]:left-3 peer-[:not(:placeholder-shown)]:text-xs peer-[:not(:placeholder-shown)]:text-[#1B2B27]/45"
+                                        className={`absolute left-9 top-1/2 -translate-y-1/2 bg-white px-1 text-sm transition-all duration-150 pointer-events-none
+                                            peer-focus:top-0 peer-focus:left-3 peer-focus:text-xs
+                                            peer-[:not(:placeholder-shown)]:top-0
+                                            peer-[:not(:placeholder-shown)]:left-3
+                                            peer-[:not(:placeholder-shown)]:text-xs ${
+                                                invalidCredentials
+                                                    ? "text-red-500 peer-focus:text-red-500"
+                                                    : "text-[#1B2B27]/60 peer-focus:text-[#C89B5A]"
+                                            }`}
                                     >
                                         Email address
                                     </label>
                                 </div>
 
-                                {/* Password — floating label */}
+                                {/* Password */}
                                 <div className="relative">
-                                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#1B2B27]/40 peer-focus:text-[#C89B5A] z-10 transition-colors" />
+                                    <Lock
+                                        className={`absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 z-10 transition-colors ${
+                                            invalidCredentials
+                                                ? "text-red-500"
+                                                : "text-[#1B2B27]/40 peer-focus:text-[#C89B5A]"
+                                        }`}
+                                    />
+
                                     <input
                                         id="password"
                                         type={
@@ -302,20 +415,29 @@ export default function Login() {
                                         }
                                         placeholder=" "
                                         value={password}
-                                        onChange={(
-                                            e: React.ChangeEvent<HTMLInputElement>,
-                                        ) => setPassword(e.target.value)}
-                                        className="peer w-full h-12 pl-9 pr-9 rounded-lg border border-[#1B2B27]/12 bg-white text-[#1B2B27] outline-none transition-colors focus:border-[#C89B5A] focus:ring-0"
+                                        onChange={handlePasswordChange}
+                                        className={inputClass(
+                                            invalidCredentials,
+                                            true,
+                                        )}
                                         required
                                     />
+
                                     <label
                                         htmlFor="password"
-                                        className="absolute left-9 top-1/2 -translate-y-1/2 bg-white px-1 text-[#1B2B27]/45 text-sm transition-all duration-150 pointer-events-none
-                                            peer-focus:top-0 peer-focus:left-3 peer-focus:text-xs peer-focus:text-[#C89B5A]
-                                            peer-[:not(:placeholder-shown)]:top-0 peer-[:not(:placeholder-shown)]:left-3 peer-[:not(:placeholder-shown)]:text-xs peer-[:not(:placeholder-shown)]:text-[#1B2B27]/45"
+                                        className={`absolute left-9 top-1/2 -translate-y-1/2 bg-white px-1 text-sm transition-all duration-150 pointer-events-none
+                                            peer-focus:top-0 peer-focus:left-3 peer-focus:text-xs
+                                            peer-[:not(:placeholder-shown)]:top-0
+                                            peer-[:not(:placeholder-shown)]:left-3
+                                            peer-[:not(:placeholder-shown)]:text-xs ${
+                                                invalidCredentials
+                                                    ? "text-red-500 peer-focus:text-red-500"
+                                                    : "text-[#1B2B27]/60 peer-focus:text-[#C89B5A]"
+                                            }`}
                                     >
                                         Password
                                     </label>
+
                                     <button
                                         type="button"
                                         onClick={() =>
@@ -347,6 +469,7 @@ export default function Login() {
                                             ) => setRemember(!!v)}
                                             className="border-[#C89B5A] focus:ring-0 focus-visible:ring-0 data-[state=checked]:bg-[#C89B5A] data-[state=checked]:border-[#C89B5A] data-[state=checked]:text-white"
                                         />
+
                                         <label
                                             htmlFor="remember"
                                             className="text-[13px] text-[#1B2B27]/70 cursor-pointer"
@@ -354,6 +477,7 @@ export default function Login() {
                                             Remember me
                                         </label>
                                     </div>
+
                                     <a
                                         href="/forgot-password"
                                         className="text-[13px] font-medium text-[#1B2B27]/70 hover:text-[#C89B5A] transition-colors"
@@ -362,6 +486,7 @@ export default function Login() {
                                     </a>
                                 </div>
 
+                                {/* Login button */}
                                 <button
                                     type="submit"
                                     disabled={loading}
@@ -394,19 +519,6 @@ export default function Login() {
                     </div>
                 </div>
             </div>
-
-            {/* Footer
-            <footer
-                className="py-6 text-center"
-                style={{
-                    paddingBottom: "max(1.5rem, env(safe-area-inset-bottom))",
-                }}
-            >
-                <p className="text-[12px] text-[#1B2B27]/40">
-                    © {new Date().getFullYear()} Travelers Inn. All rights
-                    reserved.
-                </p>
-            </footer> */}
         </div>
     );
 }

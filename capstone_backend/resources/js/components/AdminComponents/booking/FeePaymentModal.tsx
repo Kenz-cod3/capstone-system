@@ -418,7 +418,8 @@ export default function FeePaymentModal({ request, onClose }: Props) {
     };
 
     const handleClose = () => {
-        if (qrPhase === "paid" && !submitting) {
+        if (submitting) return;
+        if (qrPhase === "paid") {
             Modal.confirm({
                 title: "Payment not recorded yet",
                 centered: true,
@@ -447,11 +448,13 @@ export default function FeePaymentModal({ request, onClose }: Props) {
         (waitingForQr && qrPhase === "loading") ||
         (waitingForQr && qrPhase === "ready");
 
-    const confirmLabel = waitingForQr
-        ? qrPhase === "ready" || qrPhase === "loading"
-            ? "Waiting for payment..."
-            : (request.okText ?? "Confirm Payment")
-        : (request.okText ?? "Confirm Payment");
+    const confirmLabel = submitting
+        ? "Processing..."
+        : waitingForQr
+          ? qrPhase === "ready" || qrPhase === "loading"
+              ? "Waiting for payment..."
+              : (request.okText ?? "Confirm Payment")
+          : (request.okText ?? "Confirm Payment");
 
     return (
         <Modal
@@ -460,371 +463,373 @@ export default function FeePaymentModal({ request, onClose }: Props) {
             centered
             width={460}
             maskClosable={false}
+            keyboard={!submitting}
+            closable={!submitting}
             onCancel={handleClose}
             footer={null}
             className="fee-payment-modal"
         >
             <style>
                 {`
-                    .fee-payment-modal .ant-modal-content {
-                        border-radius: 12px !important;
-                        padding: 24px !important;
-                    }
-                    .fee-payment-modal .ant-modal-close {
-                        top: 20px;
-                        right: 20px;
-                        color: ${MUTED};
-                    }
-                    .fee-payment-modal .ant-modal-close:hover {
-                        color: ${DARK};
-                    }
+                        .fee-payment-modal .ant-modal-content {
+                            border-radius: 12px !important;
+                            padding: 24px !important;
+                        }
+                        .fee-payment-modal .ant-modal-close {
+                            top: 20px;
+                            right: 20px;
+                            color: ${MUTED};
+                        }
+                        .fee-payment-modal .ant-modal-close:hover {
+                            color: ${DARK};
+                        }
 
-                    /* Header */
-                    .fee-header {
-                        display: flex;
-                        align-items: center;
-                        gap: 12px;
-                        padding-right: 28px;
-                        margin-bottom: 20px;
-                    }
-                    .fee-name {
-                        font-size: 15px;
-                        font-weight: 600;
-                        color: ${DARK};
-                        line-height: 1.3;
-                    }
-                    .fee-room {
-                        display: flex;
-                        align-items: center;
-                        gap: 4px;
-                        margin-top: 2px;
-                        font-size: 12px;
-                        color: ${MUTED};
-                    }
+                        /* Header */
+                        .fee-header {
+                            display: flex;
+                            align-items: center;
+                            gap: 12px;
+                            padding-right: 28px;
+                            margin-bottom: 20px;
+                        }
+                        .fee-name {
+                            font-size: 15px;
+                            font-weight: 600;
+                            color: ${DARK};
+                            line-height: 1.3;
+                        }
+                        .fee-room {
+                            display: flex;
+                            align-items: center;
+                            gap: 4px;
+                            margin-top: 2px;
+                            font-size: 12px;
+                            color: ${MUTED};
+                        }
 
-                    /* Titles */
-                    .fee-title {
-                        margin: 0 0 4px;
-                        font-size: 17px;
-                        font-weight: 600;
-                        color: ${DARK};
-                        line-height: 1.35;
-                    }
-                    .fee-subtitle {
-                        margin: 0 0 20px;
-                        font-size: 13px;
-                        color: ${MUTED};
-                        line-height: 1.5;
-                    }
+                        /* Titles */
+                        .fee-title {
+                            margin: 0 0 4px;
+                            font-size: 17px;
+                            font-weight: 600;
+                            color: ${DARK};
+                            line-height: 1.35;
+                        }
+                        .fee-subtitle {
+                            margin: 0 0 20px;
+                            font-size: 13px;
+                            color: ${MUTED};
+                            line-height: 1.5;
+                        }
 
-                    /* Amount Card */
-                    .fee-amount-card {
-                        display: flex;
-                        align-items: center;
-                        justify-content: space-between;
-                        gap: 12px;
-                        margin-bottom: 20px;
-                        padding: 14px 16px;
-                        border-radius: 8px;
-                        background: ${GREEN_BG};
-                        border: 1px solid ${GREEN_LIGHT};
-                    }
-                    .fee-amount-info { flex: 1; min-width: 0; }
-                    .fee-amount-label {
-                        font-size: 13px;
-                        font-weight: 500;
-                        color: ${DARK};
-                    }
-                    .fee-amount-desc {
-                        margin-top: 2px;
-                        font-size: 12px;
-                        color: ${MUTED};
-                    }
-                    .fee-amount-value {
-                        font-size: 18px;
-                        font-weight: 600;
-                        color: ${GREEN};
-                        white-space: nowrap;
-                    }
+                        /* Amount Card */
+                        .fee-amount-card {
+                            display: flex;
+                            align-items: center;
+                            justify-content: space-between;
+                            gap: 12px;
+                            margin-bottom: 20px;
+                            padding: 14px 16px;
+                            border-radius: 8px;
+                            background: ${GREEN_BG};
+                            border: 1px solid ${GREEN_LIGHT};
+                        }
+                        .fee-amount-info { flex: 1; min-width: 0; }
+                        .fee-amount-label {
+                            font-size: 13px;
+                            font-weight: 500;
+                            color: ${DARK};
+                        }
+                        .fee-amount-desc {
+                            margin-top: 2px;
+                            font-size: 12px;
+                            color: ${MUTED};
+                        }
+                        .fee-amount-value {
+                            font-size: 18px;
+                            font-weight: 600;
+                            color: ${GREEN};
+                            white-space: nowrap;
+                        }
 
-                    /* Section Labels */
-                    .fee-section-label {
-                        margin-bottom: 8px;
-                        font-size: 13px;
-                        font-weight: 500;
-                        color: ${DARK};
-                    }
+                        /* Section Labels */
+                        .fee-section-label {
+                            margin-bottom: 8px;
+                            font-size: 13px;
+                            font-weight: 500;
+                            color: ${DARK};
+                        }
 
-                    /* Method Options */
-                    .fee-options {
-                        display: grid;
-                        grid-template-columns: 1fr 1fr;
-                        gap: 10px;
-                        margin-bottom: 20px;
-                    }
-                    .fee-option {
-                        position: relative;
-                        display: flex;
-                        align-items: center;
-                        gap: 10px;
-                        padding: 12px 14px;
-                        text-align: left;
-                        font-family: inherit;
-                        background: #fff;
-                        border: 1px solid ${BORDER};
-                        border-radius: 8px;
-                        cursor: pointer;
-                        transition: border-color 0.15s ease, background 0.15s ease;
-                    }
-                    .fee-option:hover {
-                        border-color: ${BORDER_FOCUS};
-                    }
-                    .fee-option.selected {
-                        border-color: ${BORDER_FOCUS};
-                        background: ${GREEN_BG};
-                    }
-                    .fee-option-icon {
-                        display: flex;
-                        align-items: center;
-                        justify-content: center;
-                        flex-shrink: 0;
-                        width: 20px;
-                        font-size: 18px;
-                        color: ${MUTED};
-                    }
-                    .fee-option.selected .fee-option-icon {
-                        color: ${GREEN};
-                    }
-                    .fee-option-text {
-                        display: flex;
-                        flex-direction: column;
-                        min-width: 0;
-                    }
-                    .fee-option-title {
-                        font-size: 13px;
-                        font-weight: 500;
-                        color: ${DARK};
-                    }
-                    .fee-option-sub {
-                        margin-top: 1px;
-                        font-size: 11px;
-                        color: ${MUTED};
-                    }
+                        /* Method Options */
+                        .fee-options {
+                            display: grid;
+                            grid-template-columns: 1fr 1fr;
+                            gap: 10px;
+                            margin-bottom: 20px;
+                        }
+                        .fee-option {
+                            position: relative;
+                            display: flex;
+                            align-items: center;
+                            gap: 10px;
+                            padding: 12px 14px;
+                            text-align: left;
+                            font-family: inherit;
+                            background: #fff;
+                            border: 1px solid ${BORDER};
+                            border-radius: 8px;
+                            cursor: pointer;
+                            transition: border-color 0.15s ease, background 0.15s ease;
+                        }
+                        .fee-option:hover {
+                            border-color: ${BORDER_FOCUS};
+                        }
+                        .fee-option.selected {
+                            border-color: ${BORDER_FOCUS};
+                            background: ${GREEN_BG};
+                        }
+                        .fee-option-icon {
+                            display: flex;
+                            align-items: center;
+                            justify-content: center;
+                            flex-shrink: 0;
+                            width: 20px;
+                            font-size: 18px;
+                            color: ${MUTED};
+                        }
+                        .fee-option.selected .fee-option-icon {
+                            color: ${GREEN};
+                        }
+                        .fee-option-text {
+                            display: flex;
+                            flex-direction: column;
+                            min-width: 0;
+                        }
+                        .fee-option-title {
+                            font-size: 13px;
+                            font-weight: 500;
+                            color: ${DARK};
+                        }
+                        .fee-option-sub {
+                            margin-top: 1px;
+                            font-size: 11px;
+                            color: ${MUTED};
+                        }
 
-                    /* Inputs */
-                    .fee-field { margin-bottom: 16px; }
+                        /* Inputs */
+                        .fee-field { margin-bottom: 16px; }
 
-                    .fee-amount-input { width: 100%; }
-                    .fee-amount-input .ant-input-number-group-addon {
-                        width: 40px;
-                        padding: 0;
-                        text-align: center;
-                        font-size: 13px;
-                        color: ${MUTED};
-                        background: #f9fafb;
-                        border-color: ${BORDER};
-                        border-radius: 8px 0 0 8px;
-                    }
-                    .fee-amount-input .ant-input-number {
-                        border-color: ${BORDER};
-                        border-radius: 0 8px 8px 0;
-                    }
-                    .fee-amount-input .ant-input-number-input {
-                        height: 38px;
-                        font-size: 14px;
-                    }
-                    .fee-amount-input .ant-input-number:focus-within {
-                        border-color: ${BORDER_FOCUS};
-                        box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.1);
-                    }
+                        .fee-amount-input { width: 100%; }
+                        .fee-amount-input .ant-input-number-group-addon {
+                            width: 40px;
+                            padding: 0;
+                            text-align: center;
+                            font-size: 13px;
+                            color: ${MUTED};
+                            background: #f9fafb;
+                            border-color: ${BORDER};
+                            border-radius: 8px 0 0 8px;
+                        }
+                        .fee-amount-input .ant-input-number {
+                            border-color: ${BORDER};
+                            border-radius: 0 8px 8px 0;
+                        }
+                        .fee-amount-input .ant-input-number-input {
+                            height: 38px;
+                            font-size: 14px;
+                        }
+                        .fee-amount-input .ant-input-number:focus-within {
+                            border-color: ${BORDER_FOCUS};
+                            box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.1);
+                        }
 
-                    .fee-input.ant-input {
-                        height: 38px;
-                        border-radius: 8px;
-                        font-size: 13px;
-                        border-color: ${BORDER};
-                    }
-                    .fee-input.ant-input:hover,
-                    .fee-input.ant-input:focus {
-                        border-color: ${BORDER_FOCUS};
-                        box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.1);
-                    }
-                    .fee-textarea.ant-input {
-                        border-radius: 8px;
-                        font-size: 13px;
-                        border-color: ${BORDER};
-                        resize: none;
-                    }
-                    .fee-textarea.ant-input:hover,
-                    .fee-textarea.ant-input:focus {
-                        border-color: ${BORDER_FOCUS};
-                        box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.1);
-                    }
+                        .fee-input.ant-input {
+                            height: 38px;
+                            border-radius: 8px;
+                            font-size: 13px;
+                            border-color: ${BORDER};
+                        }
+                        .fee-input.ant-input:hover,
+                        .fee-input.ant-input:focus {
+                            border-color: ${BORDER_FOCUS};
+                            box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.1);
+                        }
+                        .fee-textarea.ant-input {
+                            border-radius: 8px;
+                            font-size: 13px;
+                            border-color: ${BORDER};
+                            resize: none;
+                        }
+                        .fee-textarea.ant-input:hover,
+                        .fee-textarea.ant-input:focus {
+                            border-color: ${BORDER_FOCUS};
+                            box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.1);
+                        }
 
-                    /* Change */
-                    .fee-change {
-                        display: flex;
-                        align-items: center;
-                        justify-content: space-between;
-                        margin-top: 8px;
-                        padding: 10px 14px;
-                        border-radius: 8px;
-                        background: #f9fafb;
-                        border: 1px solid ${BORDER};
-                        font-size: 13px;
-                        font-weight: 500;
-                        color: ${DARK};
-                    }
-                    .fee-change span:last-child {
-                        color: ${GREEN};
-                    }
-                    .fee-error {
-                        display: block;
-                        margin-top: 6px;
-                        font-size: 12px;
-                        color: #dc2626;
-                    }
+                        /* Change */
+                        .fee-change {
+                            display: flex;
+                            align-items: center;
+                            justify-content: space-between;
+                            margin-top: 8px;
+                            padding: 10px 14px;
+                            border-radius: 8px;
+                            background: #f9fafb;
+                            border: 1px solid ${BORDER};
+                            font-size: 13px;
+                            font-weight: 500;
+                            color: ${DARK};
+                        }
+                        .fee-change span:last-child {
+                            color: ${GREEN};
+                        }
+                        .fee-error {
+                            display: block;
+                            margin-top: 6px;
+                            font-size: 12px;
+                            color: #dc2626;
+                        }
 
-                    /* QRPH */
-                    .fee-qr {
-                        display: flex;
-                        flex-direction: column;
-                        align-items: center;
-                        gap: 12px;
-                        padding: 16px;
-                        border: 1px solid ${BORDER};
-                        border-radius: 8px;
-                        background: #fafafa;
-                    }
-                    .fee-qr-box {
-                        position: relative;
-                        width: 180px;
-                        height: 180px;
-                        padding: 6px;
-                        border: 1px solid ${BORDER};
-                        border-radius: 8px;
-                        background: #fff;
-                        box-sizing: border-box;
-                    }
-                    .fee-qr-img {
-                        display: block;
-                        width: 100%;
-                        height: 100%;
-                        object-fit: contain;
-                        transition: opacity 0.2s ease;
-                    }
-                    .fee-qr-box.paid .fee-qr-img { opacity: 0.1; }
-                    .fee-qr-paid {
-                        position: absolute;
-                        inset: 0;
-                        display: flex;
-                        flex-direction: column;
-                        align-items: center;
-                        justify-content: center;
-                        gap: 6px;
-                        font-size: 13px;
-                        font-weight: 500;
-                        color: ${GREEN};
-                    }
-                    .fee-qr-paid .anticon { font-size: 32px; }
-                    .fee-qr-placeholder {
-                        display: flex;
-                        flex-direction: column;
-                        align-items: center;
-                        justify-content: center;
-                        gap: 10px;
-                        width: 180px;
-                        min-height: 180px;
-                        text-align: center;
-                        font-size: 12px;
-                        line-height: 1.5;
-                        color: ${MUTED};
-                    }
-                    .fee-qr-placeholder .anticon {
-                        font-size: 24px;
-                        color: ${GREEN};
-                    }
-                    .fee-qr-placeholder.is-error { color: #dc2626; }
-                    .fee-qr-placeholder.is-error .anticon { color: #dc2626; }
+                        /* QRPH */
+                        .fee-qr {
+                            display: flex;
+                            flex-direction: column;
+                            align-items: center;
+                            gap: 12px;
+                            padding: 16px;
+                            border: 1px solid ${BORDER};
+                            border-radius: 8px;
+                            background: #fafafa;
+                        }
+                        .fee-qr-box {
+                            position: relative;
+                            width: 180px;
+                            height: 180px;
+                            padding: 6px;
+                            border: 1px solid ${BORDER};
+                            border-radius: 8px;
+                            background: #fff;
+                            box-sizing: border-box;
+                        }
+                        .fee-qr-img {
+                            display: block;
+                            width: 100%;
+                            height: 100%;
+                            object-fit: contain;
+                            transition: opacity 0.2s ease;
+                        }
+                        .fee-qr-box.paid .fee-qr-img { opacity: 0.1; }
+                        .fee-qr-paid {
+                            position: absolute;
+                            inset: 0;
+                            display: flex;
+                            flex-direction: column;
+                            align-items: center;
+                            justify-content: center;
+                            gap: 6px;
+                            font-size: 13px;
+                            font-weight: 500;
+                            color: ${GREEN};
+                        }
+                        .fee-qr-paid .anticon { font-size: 32px; }
+                        .fee-qr-placeholder {
+                            display: flex;
+                            flex-direction: column;
+                            align-items: center;
+                            justify-content: center;
+                            gap: 10px;
+                            width: 180px;
+                            min-height: 180px;
+                            text-align: center;
+                            font-size: 12px;
+                            line-height: 1.5;
+                            color: ${MUTED};
+                        }
+                        .fee-qr-placeholder .anticon {
+                            font-size: 24px;
+                            color: ${GREEN};
+                        }
+                        .fee-qr-placeholder.is-error { color: #dc2626; }
+                        .fee-qr-placeholder.is-error .anticon { color: #dc2626; }
 
-                    .fee-qr-status {
-                        font-size: 12px;
-                        color: ${MUTED};
-                        text-align: center;
-                        line-height: 1.5;
-                    }
-                    .fee-qr-status strong { color: ${DARK}; }
+                        .fee-qr-status {
+                            font-size: 12px;
+                            color: ${MUTED};
+                            text-align: center;
+                            line-height: 1.5;
+                        }
+                        .fee-qr-status strong { color: ${DARK}; }
 
-                    .fee-link {
-                        padding: 0;
-                        font-family: inherit;
-                        font-size: 12px;
-                        color: ${GREEN};
-                        background: none;
-                        border: none;
-                        text-decoration: underline;
-                        cursor: pointer;
-                    }
-                    .fee-link:hover { color: ${GREEN_HOVER}; }
+                        .fee-link {
+                            padding: 0;
+                            font-family: inherit;
+                            font-size: 12px;
+                            color: ${GREEN};
+                            background: none;
+                            border: none;
+                            text-decoration: underline;
+                            cursor: pointer;
+                        }
+                        .fee-link:hover { color: ${GREEN_HOVER}; }
 
-                    /* Footer */
-                    .fee-footer {
-                        display: flex;
-                        justify-content: flex-end;
-                        gap: 10px;
-                        margin-top: 24px;
-                    }
-                    .fee-btn {
-                        display: inline-flex;
-                        align-items: center;
-                        justify-content: center;
-                        gap: 6px;
-                        height: 38px;
-                        padding: 0 16px;
-                        font-family: inherit;
-                        font-size: 13px;
-                        font-weight: 500;
-                        border-radius: 8px;
-                        cursor: pointer;
-                        transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
-                        border: 1px solid transparent;
-                    }
-                    .fee-btn-small {
-                        height: 32px;
-                        padding: 0 12px;
-                        font-size: 12px;
-                        border-radius: 6px;
-                    }
-                    .fee-btn-cancel {
-                        color: ${DARK};
-                        background: #fff;
-                        border-color: ${BORDER};
-                    }
-                    .fee-btn-cancel:hover:not(:disabled) {
-                        border-color: ${BORDER_FOCUS};
-                        color: ${GREEN};
-                    }
-                    .fee-btn-confirm {
-                        color: #fff;
-                        background: ${GREEN};
-                        border-color: ${GREEN};
-                    }
-                    .fee-btn-confirm:hover:not(:disabled) {
-                        background: ${GREEN_HOVER};
-                        border-color: ${GREEN_HOVER};
-                    }
-                    .fee-btn:disabled {
-                        cursor: not-allowed;
-                        opacity: 0.5;
-                    }
+                        /* Footer */
+                        .fee-footer {
+                            display: flex;
+                            justify-content: flex-end;
+                            gap: 10px;
+                            margin-top: 24px;
+                        }
+                        .fee-btn {
+                            display: inline-flex;
+                            align-items: center;
+                            justify-content: center;
+                            gap: 6px;
+                            height: 38px;
+                            padding: 0 16px;
+                            font-family: inherit;
+                            font-size: 13px;
+                            font-weight: 500;
+                            border-radius: 8px;
+                            cursor: pointer;
+                            transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+                            border: 1px solid transparent;
+                        }
+                        .fee-btn-small {
+                            height: 32px;
+                            padding: 0 12px;
+                            font-size: 12px;
+                            border-radius: 6px;
+                        }
+                        .fee-btn-cancel {
+                            color: ${DARK};
+                            background: #fff;
+                            border-color: ${BORDER};
+                        }
+                        .fee-btn-cancel:hover:not(:disabled) {
+                            border-color: ${BORDER_FOCUS};
+                            color: ${GREEN};
+                        }
+                        .fee-btn-confirm {
+                            color: #fff;
+                            background: ${GREEN};
+                            border-color: ${GREEN};
+                        }
+                        .fee-btn-confirm:hover:not(:disabled) {
+                            background: ${GREEN_HOVER};
+                            border-color: ${GREEN_HOVER};
+                        }
+                        .fee-btn:disabled {
+                            cursor: not-allowed;
+                            opacity: 0.5;
+                        }
 
-                    @media (max-width: 480px) {
-                        .fee-options { grid-template-columns: 1fr; }
-                        .fee-footer { flex-direction: column-reverse; }
-                        .fee-btn { width: 100%; }
-                        .fee-btn-small { width: auto; }
-                    }
-                `}
+                        @media (max-width: 480px) {
+                            .fee-options { grid-template-columns: 1fr; }
+                            .fee-footer { flex-direction: column-reverse; }
+                            .fee-btn { width: 100%; }
+                            .fee-btn-small { width: auto; }
+                        }
+                    `}
             </style>
 
             <div className="fee-header">

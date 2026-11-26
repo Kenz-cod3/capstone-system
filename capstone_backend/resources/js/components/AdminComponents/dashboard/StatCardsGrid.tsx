@@ -1,9 +1,16 @@
 import React from "react";
 import { motion } from "framer-motion";
-import { DollarSign, Hotel, CalendarDays, Users } from "lucide-react";
 import StatCard from "./StatCard";
+import { useShiftModalOpen } from "../../StaffComponents/ShiftContext";
 
 //---------TYPES---->
+interface RemitSummary {
+    pending_count: number;
+    pending_amount: number;
+    received_amount: number;
+    discrepancy_count: number;
+}
+
 interface DashboardStats {
     guests: number;
     rooms: number;
@@ -11,14 +18,32 @@ interface DashboardStats {
     revenue: number;
     expenses: number;
     profit: number;
+    cash_on_drawer?: number;
+    shift_scope?: "current" | "last_closed" | "none" | null;
+    shift_number?: string | null;
+    remittances?: {
+        all: RemitSummary;
+        inn: RemitSummary;
+        restaurant: RemitSummary;
+    } | null;
 
     revenue_change: number;
     expenses_change: number;
     profit_change: number;
 }
 
+type CardKind = "money" | "percent" | "count";
+
+interface CardData {
+    key: string; // stable key (hindi nagbabago kahit mag-iba ang label)
+    label: string;
+    kind: CardKind;
+    value: string;
+    change: string;
+    trend: "up" | "down" | "neutral";
+}
+
 //---------ANIMATION VARIANTS---->
-// Container staggers its children (each stat card) so they animate in one by one
 const gridContainerVariants = {
     hidden: {},
     show: {
@@ -29,7 +54,6 @@ const gridContainerVariants = {
     },
 };
 
-// Each card fades + slides up + scales in slightly for a smooth "pop" feel
 const cardItemVariants = {
     hidden: { opacity: 0, y: 16, scale: 0.96 },
     show: {
@@ -38,32 +62,40 @@ const cardItemVariants = {
         scale: 1,
         transition: {
             duration: 0.4,
-            ease: [0.22, 1, 0.36, 1] as const, // smooth ease-out-expo-ish
+            ease: [0.22, 1, 0.36, 1] as const,
         },
     },
 };
 
 //---------COMPONENT---->
 export default function StatCardsGrid({
-    stats,
+    stats: rawStats,
     occupancy,
     role,
-    cardRounded = "xl", // rounded: 'none' | 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl'
-    gap = 2 // gap size in Tailwind units (1-8)
+    cardRounded = "xl",
+    gap = 2,
 }: {
     stats: DashboardStats | undefined;
     occupancy: number;
     role: string;
-    cardRounded?: 'none' | 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl';
+    cardRounded?: "none" | "sm" | "md" | "lg" | "xl" | "2xl" | "3xl";
     gap?: number;
 }) {
+    const isStaff = role === "staff";
+
+    //---------ZERO WHILE SHIFT MODAL IS OPEN---->
+    // Staff: 0 habang bukas ang modal. Pag nag-click ng View Only / Open Shift,
+    // magsasara ang modal at magco-count up ang cards papunta sa totoong values.
+    const modalOpen = useShiftModalOpen();
+    const hideData = isStaff && modalOpen;
+    const stats = hideData ? undefined : rawStats;
 
     //---------FORMAT CURRENCY---->
     const formatCurrency = (amount: number) => {
-        return new Intl.NumberFormat('en-PH', {
-            style: 'currency',
-            currency: 'PHP',
-            minimumFractionDigits: 0
+        return new Intl.NumberFormat("en-PH", {
+            style: "currency",
+            currency: "PHP",
+            minimumFractionDigits: 0,
         }).format(amount);
     };
 
@@ -74,72 +106,88 @@ export default function StatCardsGrid({
         return `${sign}${val.toFixed(1)}%`;
     };
 
-    //---------TREND LOGIC (FIXED FOR EXPENSES)---->
-    const getTrend = (val: number, label: string) => {
-
-        //---------EXPENSES LOGIC (REVERSED)---->
-        if (label === "Total Expenses") {
-            if (val > 0) return "down";
-            if (val < 0) return "up";
-            return "neutral";
-        }
-
-        //---------DEFAULT LOGIC---->
-        if (val > 0) return "up";
-        if (val < 0) return "down";
-        return "neutral";
+    //---------TREND LOGIC---->
+    // invert = true para sa expenses (tumaas ang gastos = "down" / masama)
+    const getTrend = (val: number, invert = false): CardData["trend"] => {
+        if (val === 0) return "neutral";
+        const isUp = val > 0;
+        return (invert ? !isUp : isUp) ? "up" : "down";
     };
 
     //---------STAT CARDS DATA---->
-    const statCards = [
+    const statCards: CardData[] = [
         {
-            label: "Total Revenue",
+            key: "revenue",
+            label: isStaff ? "Shift Revenue" : "Total Revenue",
+            kind: "money",
             value: formatCurrency(stats?.revenue ?? 0),
             change: formatChange(stats?.revenue_change ?? 0),
-            trend: getTrend(stats?.revenue_change ?? 0, "Total Revenue"),
+            trend: getTrend(stats?.revenue_change ?? 0),
         },
         {
-            label: "Total Expenses",
+            key: "expenses",
+            label: isStaff ? "Shift Expenses" : "Total Expenses",
+            kind: "money",
             value: formatCurrency(stats?.expenses ?? 0),
             change: formatChange(stats?.expenses_change ?? 0),
-            trend: getTrend(stats?.expenses_change ?? 0, "Total Expenses"),
+            trend: getTrend(stats?.expenses_change ?? 0, true),
         },
         {
-            label: "Total Profit",
-            value: formatCurrency(stats?.profit ?? 0),
+            // Staff: Cash on Drawer (hindi profit). Admin: Total Profit.
+            key: "profit",
+            label: isStaff ? "Cash on Drawer" : "Total Profit",
+            kind: "money",
+            value: formatCurrency(
+                isStaff ? (stats?.cash_on_drawer ?? 0) : (stats?.profit ?? 0),
+            ),
             change: formatChange(stats?.profit_change ?? 0),
-            trend: getTrend(stats?.profit_change ?? 0, "Total Profit"),
+            trend: getTrend(stats?.profit_change ?? 0),
         },
         {
+            key: "occupancy",
             label: "Occupancy Rate",
-            value: `${occupancy ?? 0}%`,
-            change: "+5.2%",
-            trend: "up",
+            kind: "percent",
+            value: `${hideData ? 0 : (occupancy ?? 0)}`,
+            change: "",
+            trend: "neutral",
         },
         {
-            label: role === "staff" ? "Active Bookings" : "Total Bookings",
+            key: "bookings",
+            label: isStaff ? "Active Bookings" : "Total Bookings",
+            kind: "count",
             value: (stats?.bookings ?? 0).toString(),
-            change: "+23",
-            trend: "up",
+            change: "",
+            trend: "neutral",
         },
         {
-            label: "Total Guests",
+            key: "guests",
+            label: isStaff ? "Active Guests" : "Total Guests",
+            kind: "count",
             value: (stats?.guests ?? 0).toString(),
-            change: "+8",
-            trend: "up",
-        }
+            change: "",
+            trend: "neutral",
+        },
     ];
 
-    //---------STAFF: HIDE % CHANGE BADGES---->
-    // Staff totals reset on remit, so week-over-week % no longer matches the value
-    // (and +5.2% / +23 / +8 are hardcoded placeholders anyway).
-    const visibleCards =
-        role === "staff"
-            ? statCards.map((c) => ({ ...c, change: "", trend: "neutral" }))
-            : statCards;
+    //---------STAFF: SHIFT LABEL INSTEAD OF % CHANGE---->
+    // % change is a weekly, whole-inn figure, which doesn't match shift totals.
+    const shiftTag =
+        stats?.shift_scope === "current"
+            ? "Current shift"
+            : stats?.shift_scope === "last_closed"
+              ? "Last shift"
+              : "No shift";
 
-    // Gap classes mapping
-    const gapClasses = {
+    const visibleCards: CardData[] = isStaff
+        ? statCards.map((c) => ({
+              ...c,
+              change:
+                  c.key === "revenue" || c.key === "expenses" ? shiftTag : "",
+              trend: "neutral" as const,
+          }))
+        : statCards;
+
+    const gapClasses: Record<number, string> = {
         0: "gap-0",
         1: "gap-1",
         2: "gap-2",
@@ -157,13 +205,20 @@ export default function StatCardsGrid({
             variants={gridContainerVariants}
             initial="hidden"
             animate="show"
-            className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 ${gapClasses[gap as keyof typeof gapClasses] || gapClasses[2]}`}
+            className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 ${gapClasses[gap] || gapClasses[2]}`}
         >
-            {visibleCards.map((stat, index) => (
-                <motion.div key={stat.label ?? index} variants={cardItemVariants}>
-                    <StatCard {...stat} rounded={cardRounded} />
+            {visibleCards.map((stat) => (
+                <motion.div key={stat.key} variants={cardItemVariants}>
+                    <StatCard
+                        label={stat.label}
+                        kind={stat.kind}
+                        value={stat.value}
+                        change={stat.change}
+                        trend={stat.trend}
+                        rounded={cardRounded}
+                    />
                 </motion.div>
             ))}
         </motion.div>
     );
-}   
+}

@@ -14,9 +14,21 @@ use Intervention\Image\Drivers\Gd\Driver;
 
 class UserController extends Controller
 {
-    //GET ALL USERS (ADMIN ONLY via middleware)
+    /**
+     * Role guard (nasa controller para hindi na galawin ang routes).
+     */
+    private function requireRole(array $roles): void
+    {
+        if (!in_array(Auth::user()?->role, $roles, true)) {
+            abort(403, 'Forbidden');
+        }
+    }
+
+    //GET ALL USERS (ADMIN / STAFF / CASHIER)
     public function index(Request $request)
     {
+        $this->requireRole(['admin', 'staff', 'cashier']);
+
         $query = User::with(['messages'])
             ->withCount('bookings')
             ->withSum('bookings', 'total_price');
@@ -48,9 +60,11 @@ class UserController extends Controller
         return response()->json($users, 200);
     }
 
-    //CREATE USER (ADMIN ONLY via middleware)
+    //CREATE USER (ADMIN ONLY)
     public function store(Request $request)
     {
+        $this->requireRole(['admin']);
+
         $validated = $request->validate([
             'first_name' => 'required|string|max:255',
             'middle_name' => 'nullable|string|max:255',
@@ -167,9 +181,11 @@ class UserController extends Controller
         ], 200);
     }
 
-    //DELETE USER (ADMIN ONLY via middleware)
+    //DELETE USER (ADMIN ONLY)
     public function destroy($id)
     {
+        $this->requireRole(['admin']);
+
         $user = User::findOrFail($id);
 
         if ($user->role === 'admin') {
@@ -185,8 +201,11 @@ class UserController extends Controller
         ], 200);
     }
 
+    //ACTIVATE / DEACTIVATE USER (ADMIN ONLY)
     public function updateStatus(Request $request, $id)
     {
+        $this->requireRole(['admin']);
+
         $user = User::findOrFail($id);
 
         $request->validate([

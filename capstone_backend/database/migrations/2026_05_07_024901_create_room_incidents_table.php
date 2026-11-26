@@ -65,6 +65,12 @@ return new class extends Migration
             // kapag may value, bayad/settled na ang damage ng guest
             $table->timestamp('settled_at')->nullable();
 
+            // E-PAYMENT (QR Ph)
+            $table->string('payment_intent_id')->nullable()->index();
+            $table->string('payment_status')->nullable();      // pending | paid
+            $table->string('settled_via')->nullable();         // cash | qrph
+            $table->unsignedBigInteger('qr_requested_by')->nullable(); // staff na nag-generate ng QR
+
             // PHOTO EVIDENCE (multiple photos supported via JSON)
             $table->json('photos')->nullable();
 

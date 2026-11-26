@@ -22,7 +22,8 @@ class BookingPayment extends Model
         'bank_reference',
         'is_split_payment',
         'received_by',
-        'payment_date'
+        'payment_date',
+        'incident_id'
     ];
 
     public function booking()
@@ -40,13 +41,18 @@ class BookingPayment extends Model
         return $this->belongsTo(Shift::class);
     }
 
+    public function incident()
+    {
+        return $this->belongsTo(RoomIncident::class, 'incident_id');
+    }
+
     /**
      * All payment rows that belong to the same split checkout as this one.
      */
     public function splitSiblings()
     {
         return self::where('split_group_id', $this->split_group_id)
-            ->when($this->split_group_id === null, fn ($q) => $q->whereRaw('0 = 1'))
+            ->when($this->split_group_id === null, fn($q) => $q->whereRaw('0 = 1'))
             ->orderBy('split_sequence');
     }
 }

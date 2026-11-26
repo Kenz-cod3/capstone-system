@@ -58,13 +58,13 @@ class RoomStatusHistoryController extends Controller
 
         $history->update($validated);
 
-        // 🔥 UPDATE ROOM STATUS TOO
+        // UPDATE ROOM STATUS TOO
         if (isset($validated['status'])) {
             Room::where('id', $history->room_id)
                 ->update(['status' => $validated['status']]);
         }
 
-        // 🔥 REALTIME DASHBOARD UPDATE
+        // REALTIME DASHBOARD UPDATE
         broadcast(new DashboardUpdated())->toOthers();
 
         return response()->json([

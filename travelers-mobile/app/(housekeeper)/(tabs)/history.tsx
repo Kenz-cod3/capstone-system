@@ -6,9 +6,10 @@ import {
   StatusBar,
   Modal,
   Pressable,
+  Image,
 } from "react-native";
 
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, useCallback } from "react";
 import api from "../../../services/api";
 
 import DateTimePicker from "@react-native-community/datetimepicker";
@@ -33,6 +34,7 @@ import {
 } from "lucide-react-native";
 
 import { useScrollToTop } from "@react-navigation/native";
+import { useFocusEffect } from "expo-router";
 import PageLoader from "@/components/PageLoader";
 
 /* =========================================================
@@ -50,6 +52,10 @@ interface HistoryItem {
     report_type?: string;
     note?: string;
     status?: string;
+    resolved_at?: string | null;
+    resolved_by?: string | null;
+    resolved_by_role?: string | null;
+    photo_urls?: string[];
   } | null;
 
   completed_at?: string;
@@ -106,6 +112,7 @@ export default function History() {
   const [history, setHistory] = useState<HistoryItem[]>([]);
 
   const [loading, setLoading] = useState(true);
+  const [contentLoading, setContentLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
@@ -115,7 +122,11 @@ export default function History() {
   );
   const [showDetailsModal, setShowDetailsModal] = useState(false);
 
+  // ✅ full-screen photo viewer
+  const [photoViewer, setPhotoViewer] = useState<string | null>(null);
+
   const flatListRef = useRef<any>(null);
+  const hasLoadedHistory = useRef(false);
 
   useScrollToTop(flatListRef);
 
@@ -139,10 +150,15 @@ export default function History() {
      GET HISTORY
   ======================================================= */
 
-  const getHistory = async (isRefresh = false) => {
+  const getHistory = async (options?: {
+    isRefresh?: boolean;
+    isBackground?: boolean;
+  }) => {
+    const { isRefresh = false, isBackground = false } = options || {};
+
     try {
-      if (!isRefresh) {
-        setLoading(true);
+      if (!isRefresh && !isBackground && hasLoadedHistory.current) {
+        setContentLoading(true);
       }
 
       const res = await api.get("/housekeeper/history?per_page=all");
@@ -154,6 +170,7 @@ export default function History() {
       console.log("❌ History Error:", error?.response?.data || error.message);
     } finally {
       setLoading(false);
+      setContentLoading(false);
       setRefreshing(false);
     }
   };
@@ -164,16 +181,24 @@ export default function History() {
 
   const onRefresh = () => {
     setRefreshing(true);
-    getHistory(true);
+    setContentLoading(true);
+    getHistory({ isRefresh: true });
   };
 
   /* =======================================================
      INITIAL LOAD
   ======================================================= */
 
-  useEffect(() => {
-    getHistory();
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      if (!hasLoadedHistory.current) {
+        hasLoadedHistory.current = true;
+        getHistory();
+      } else {
+        getHistory({ isBackground: true });
+      }
+    }, []),
+  );
 
   /* =======================================================
      FORMAT DATE
@@ -458,16 +483,11 @@ export default function History() {
 
   const totalDone = filteredHistory.length;
 
-  /*
-   * Only unresolved damage is counted as "Had Damage".
-   *
-   * If a damage report is already resolved,
-   * the room is treated as cleaned in the summary.
-   */
   const totalDamaged = filteredHistory.filter((h) => {
-    // Count every history record that has a damage report,
-    // including reports that have already been resolved.
-    return h.has_damage === true || h.damage_summary != null;
+    return (
+      h.damage_summary?.report_type?.toLowerCase() === "damaged" ||
+      (!h.damage_summary && h.has_damage === true)
+    );
   }).length;
 
   const cleanRate =
@@ -565,24 +585,16 @@ export default function History() {
 
   const Header = () => (
     <>
-      {/* =================================================
-          HEADER
-      ================================================= */}
-
       <View
         style={{
           backgroundColor: COLORS.primary,
-
           paddingTop: 50,
           paddingBottom: 50,
           paddingHorizontal: 24,
-
           borderBottomLeftRadius: 25,
           borderBottomRightRadius: 25,
         }}
       >
-        {/* YOUR WORK */}
-
         <View
           style={{
             flexDirection: "row",
@@ -608,8 +620,6 @@ export default function History() {
           </Text>
         </View>
 
-        {/* TITLE */}
-
         <Text
           style={{
             color: COLORS.white,
@@ -621,8 +631,6 @@ export default function History() {
         >
           Cleaning History
         </Text>
-
-        {/* SUBTITLE */}
 
         <View
           style={{
@@ -646,10 +654,6 @@ export default function History() {
         </View>
       </View>
 
-      {/* =================================================
-          SUMMARY CARD
-      ================================================= */}
-
       <View
         style={{
           paddingHorizontal: 20,
@@ -663,7 +667,6 @@ export default function History() {
             backgroundColor: COLORS.card,
             borderRadius: 24,
             padding: 12,
-
             shadowColor: "#0B3D2E",
             shadowOffset: {
               width: 0,
@@ -671,9 +674,7 @@ export default function History() {
             },
             shadowOpacity: 0.1,
             shadowRadius: 12,
-
             elevation: 5,
-
             flexDirection: "row",
             gap: 8,
           }}
@@ -706,16 +707,11 @@ export default function History() {
         </View>
       </View>
 
-      {/* =================================================
-          SECTION HEADER
-      ================================================= */}
-
       <View
         style={{
           paddingHorizontal: 24,
           paddingTop: 18,
           paddingBottom: 13,
-
           flexDirection: "row",
           justifyContent: "space-between",
           alignItems: "center",
@@ -742,8 +738,6 @@ export default function History() {
             {totalDone !== 1 ? "s" : ""}
           </Text>
         </View>
-
-        {/* FILTER */}
 
         <Pressable
           onPress={() => setFilterModalVisible(true)}
@@ -779,8 +773,6 @@ export default function History() {
         </Pressable>
       </View>
 
-      {/* SHOW ALL */}
-
       <View
         style={{
           alignItems: "flex-end",
@@ -813,7 +805,7 @@ export default function History() {
      LOADING SCREEN
   ======================================================= */
 
-  if (loading && !refreshing) {
+  if (loading) {
     return (
       <View
         style={{
@@ -845,27 +837,28 @@ export default function History() {
         backgroundColor: COLORS.cream,
       }}
     >
-      {/* =================================================
-          STATUS BAR
-      ================================================= */}
-
       <StatusBar
         barStyle={statusBarStyle}
         backgroundColor={COLORS.primary}
         translucent={false}
       />
 
-      {/* =================================================
-          HISTORY LIST
-      ================================================= */}
-
       <FlatList
         ref={flatListRef}
         data={groupedList}
         keyExtractor={(item, index) => item?.key || index.toString()}
-        contentContainerStyle={{
-          paddingBottom: 35,
-        }}
+        contentContainerStyle={
+          contentLoading && filteredHistory.length === 0
+            ? {
+                flexGrow: 1,
+                justifyContent: "center",
+                alignItems: "center",
+                paddingBottom: 35,
+              }
+            : {
+                paddingBottom: 35,
+              }
+        }
         showsVerticalScrollIndicator={false}
         ListHeaderComponent={<Header />}
         onScroll={handleScroll}
@@ -879,59 +872,70 @@ export default function History() {
           />
         }
         ListEmptyComponent={
-          <View
-            style={{
-              alignItems: "center",
-              paddingTop: 60,
-              paddingHorizontal: 40,
-            }}
-          >
+          contentLoading ? (
             <View
               style={{
-                width: 82,
-                height: 82,
-                borderRadius: 41,
-                backgroundColor: COLORS.emeraldLight,
-
+                flex: 1,
                 alignItems: "center",
                 justifyContent: "center",
-
-                marginBottom: 20,
+                paddingVertical: 60,
               }}
             >
-              <Sparkles size={40} color={COLORS.emerald} strokeWidth={1.5} />
+              <PageLoader
+                label="Loading history..."
+                size={120}
+                backgroundColor={COLORS.cream}
+              />
             </View>
-
-            <Text
+          ) : (
+            <View
               style={{
-                fontSize: 22,
-                fontWeight: "800",
-                color: COLORS.text,
-                textAlign: "center",
-                letterSpacing: -0.5,
+                alignItems: "center",
+                paddingTop: 60,
+                paddingHorizontal: 40,
               }}
             >
-              No History Yet
-            </Text>
+              <View
+                style={{
+                  width: 82,
+                  height: 82,
+                  borderRadius: 41,
+                  backgroundColor: COLORS.emeraldLight,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  marginBottom: 20,
+                }}
+              >
+                <Sparkles size={40} color={COLORS.emerald} strokeWidth={1.5} />
+              </View>
 
-            <Text
-              style={{
-                fontSize: 13,
-                color: COLORS.textLight,
-                textAlign: "center",
-                marginTop: 8,
-                lineHeight: 20,
-              }}
-            >
-              No completed ongoing tasks were found for this period.
-            </Text>
-          </View>
+              <Text
+                style={{
+                  fontSize: 22,
+                  fontWeight: "800",
+                  color: COLORS.text,
+                  textAlign: "center",
+                  letterSpacing: -0.5,
+                }}
+              >
+                No History Yet
+              </Text>
+
+              <Text
+                style={{
+                  fontSize: 13,
+                  color: COLORS.textLight,
+                  textAlign: "center",
+                  marginTop: 8,
+                  lineHeight: 20,
+                }}
+              >
+                No completed ongoing tasks were found for this period.
+              </Text>
+            </View>
+          )
         }
         renderItem={({ item }) => {
-          /* =================================================
-             DATE CATEGORY HEADER
-          ================================================= */
-
           if (item.type === "header") {
             return (
               <View
@@ -939,13 +943,10 @@ export default function History() {
                   marginHorizontal: 24,
                   marginTop: 10,
                   marginBottom: 8,
-
                   flexDirection: "row",
                   alignItems: "center",
                 }}
               >
-                {/* DATE CATEGORY */}
-
                 <Text
                   style={{
                     fontSize: 13,
@@ -957,8 +958,6 @@ export default function History() {
                   {item.label}
                 </Text>
 
-                {/* DIVIDER */}
-
                 <View
                   style={{
                     flex: 1,
@@ -968,8 +967,6 @@ export default function History() {
                     marginRight: 9,
                   }}
                 />
-
-                {/* DATE PILL */}
 
                 <View
                   style={{
@@ -993,64 +990,41 @@ export default function History() {
             );
           }
 
-          /* =================================================
-             HISTORY ITEM
-          ================================================= */
-
           const historyItem: HistoryItem = item.data;
-
-          /* ---------------------------------------------
-             ROOM NUMBER
-          --------------------------------------------- */
 
           const roomNumber =
             historyItem?.room_number ||
             historyItem?.booking?.rooms?.[0]?.room_number ||
             "N/A";
 
-          /* ---------------------------------------------
-             DATE
-          --------------------------------------------- */
-
           const dateStr = historyItem?.completed_at || historyItem?.changed_at;
 
           const { date, time } = formatDate(dateStr);
 
-          /* ---------------------------------------------
-             DAMAGE
-          --------------------------------------------- */
-
-          const hasDamage = historyItem?.has_damage ?? false;
-
-          const damageType = historyItem?.damage_summary?.report_type;
-
-          const damageNote = historyItem?.damage_summary?.note;
+          const damageType =
+            historyItem?.damage_summary?.report_type?.toLowerCase() || "";
 
           const damageStatus =
             historyItem?.damage_summary?.status?.toLowerCase() || "";
 
-          /*
-           * A resolved damage report should no longer make
-           * the main history card appear as damaged.
-           */
           const damageResolved = damageStatus === "resolved";
 
-          /*
-           * Only unresolved damage is considered active.
-           */
-          const hasActiveDamage = hasDamage && !damageResolved;
+          const hasActiveDamage = damageType === "damaged" && !damageResolved;
+
+          const hasIncident = Boolean(damageType);
+
+          const incidentLabel =
+            damageType === "damaged"
+              ? "Damage"
+              : damageType === "lost"
+                ? "Lost"
+                : damageType === "found"
+                  ? "Found"
+                  : "Cleaned";
 
           const damageConfig = getDamageStatusConfig(damageStatus);
 
-          /*
-           * Keep the damage icon available even when the
-           * damage has already been resolved so the report
-           * can still display its status.
-           */
-          const DamageStatusIcon = hasDamage ? damageConfig.icon : null;
-
           const damageStatusColor = damageConfig.color;
-
           const damageStatusBg = damageConfig.bg;
 
           return (
@@ -1065,16 +1039,12 @@ export default function History() {
                 padding: 14,
               }}
             >
-              {/* TOP ROW */}
-
               <View
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
                 }}
               >
-                {/* STATUS ICON */}
-
                 <View
                   style={{
                     width: 36,
@@ -1100,8 +1070,6 @@ export default function History() {
                     />
                   )}
                 </View>
-
-                {/* ROOM INFO */}
 
                 <View
                   style={{
@@ -1134,8 +1102,6 @@ export default function History() {
                   )}
                 </View>
 
-                {/* STATUS */}
-
                 <View
                   style={{
                     flexDirection: "row",
@@ -1157,12 +1123,10 @@ export default function History() {
                       marginLeft: 4,
                     }}
                   >
-                    {hasActiveDamage ? "Damage" : "Cleaned"}
+                    {incidentLabel}
                   </Text>
                 </View>
               </View>
-
-              {/* DATE */}
 
               <View
                 style={{
@@ -1190,9 +1154,7 @@ export default function History() {
                 </Text>
               </View>
 
-              {/* DAMAGE — ONLY SHOW IF REPORTED */}
-
-              {hasDamage && (
+              {hasIncident && (
                 <View
                   style={{
                     flexDirection: "row",
@@ -1215,13 +1177,37 @@ export default function History() {
                       marginLeft: 5,
                     }}
                   >
-                    Damage reported
+                    Incident reported
                     {damageResolved ? " • Resolved" : ""}
                   </Text>
                 </View>
               )}
 
-              {/* VIEW DETAILS */}
+              {damageResolved && historyItem?.damage_summary?.resolved_by && (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    marginTop: 4,
+                    marginLeft: 46,
+                  }}
+                >
+                  <CircleCheck
+                    size={12}
+                    color={COLORS.emerald}
+                    strokeWidth={1.8}
+                  />
+                  <Text
+                    style={{
+                      fontSize: 10,
+                      color: COLORS.textLight,
+                      marginLeft: 5,
+                    }}
+                  >
+                    Resolved by {historyItem.damage_summary.resolved_by}
+                  </Text>
+                </View>
+              )}
 
               <Pressable
                 onPress={() => {
@@ -1251,9 +1237,9 @@ export default function History() {
         }}
       />
 
-      {/* =================================================
-    VIEW DETAILS MODAL
-================================================= */}
+         {/* =================================================
+          VIEW DETAILS MODAL
+      ================================================= */}
 
       <Modal
         visible={showDetailsModal}
@@ -1385,7 +1371,7 @@ export default function History() {
 
             {/* DAMAGE REPORT */}
 
-            {selectedHistory?.has_damage && selectedHistory?.damage_summary && (
+            {selectedHistory?.damage_summary && (
               <>
                 <Text
                   style={{
@@ -1396,13 +1382,13 @@ export default function History() {
                     marginBottom: 8,
                   }}
                 >
-                  Damage Report
+                  Incident Details
                 </Text>
 
-                <DetailRow label="Reported Damage" value="Yes" />
+                <DetailRow label="Reported Incident" value="Yes" />
 
                 <DetailRow
-                  label="Type"
+                  label="Incident Type"
                   value={selectedHistory.damage_summary.report_type || "N/A"}
                 />
 
@@ -1418,16 +1404,99 @@ export default function History() {
                 />
 
                 <DetailRow
-                  label="Remarks"
+                  label="Description"
                   value={selectedHistory.damage_summary.note || "No remarks"}
                 />
+
+                {/* ✅ who resolved it + when */}
+                {selectedHistory.damage_summary.status?.toLowerCase() ===
+                  "resolved" && (
+                  <>
+                    <DetailRow
+                      label="Resolved By"
+                      value={
+                        selectedHistory.damage_summary.resolved_by
+                          ? selectedHistory.damage_summary.resolved_by +
+                            (selectedHistory.damage_summary.resolved_by_role
+                              ? ` (${selectedHistory.damage_summary.resolved_by_role})`
+                              : "")
+                          : "N/A"
+                      }
+                    />
+
+                    <DetailRow
+                      label="Resolved At"
+                      value={
+                        selectedHistory.damage_summary.resolved_at
+                          ? (() => {
+                              const d = new Date(
+                                selectedHistory.damage_summary.resolved_at,
+                              );
+                              return `${d.toLocaleDateString("en-US", {
+                                month: "short",
+                                day: "numeric",
+                                year: "numeric",
+                              })} at ${d.toLocaleTimeString("en-US", {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}`;
+                            })()
+                          : "N/A"
+                      }
+                    />
+                  </>
+                )}
+
+                {/* ✅ Attached Photos */}
+                {!!selectedHistory.damage_summary.photo_urls?.length && (
+                  <>
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: "800",
+                        color: COLORS.emeraldDark,
+                        marginTop: 14,
+                        marginBottom: 8,
+                      }}
+                    >
+                      Attached Photos
+                    </Text>
+
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        flexWrap: "wrap",
+                        gap: 8,
+                      }}
+                    >
+                      {selectedHistory.damage_summary.photo_urls.map(
+                        (url, idx) => (
+                          <Pressable
+                            key={`${url}-${idx}`}
+                            onPress={() => setPhotoViewer(url)}
+                          >
+                            <Image
+                              source={{ uri: url }}
+                              style={{
+                                width: 90,
+                                height: 90,
+                                borderRadius: 10,
+                                backgroundColor: "#EEE",
+                              }}
+                              resizeMode="cover"
+                            />
+                          </Pressable>
+                        ),
+                      )}
+                    </View>
+                  </>
+                )}
               </>
             )}
 
             {/* NO DAMAGE */}
 
-            {(!selectedHistory?.has_damage ||
-              !selectedHistory?.damage_summary) && (
+            {!selectedHistory?.damage_summary && (
               <View
                 style={{
                   marginTop: 18,
@@ -1513,16 +1582,12 @@ export default function History() {
           <View
             style={{
               backgroundColor: COLORS.card,
-
               borderTopLeftRadius: 28,
               borderTopRightRadius: 28,
-
               padding: 22,
               paddingBottom: 30,
             }}
           >
-            {/* HEADER */}
-
             <View
               style={{
                 flexDirection: "row",
@@ -1559,9 +1624,7 @@ export default function History() {
                   width: 40,
                   height: 40,
                   borderRadius: 20,
-
                   backgroundColor: COLORS.emeraldLight,
-
                   alignItems: "center",
                   justifyContent: "center",
                 }}
@@ -1569,8 +1632,6 @@ export default function History() {
                 <X size={20} color="#0B6B4F" />
               </Pressable>
             </View>
-
-            {/* QUICK FILTERS */}
 
             <View
               style={{
@@ -1581,26 +1642,11 @@ export default function History() {
               }}
             >
               {[
-                {
-                  key: "today",
-                  label: "Today",
-                },
-                {
-                  key: "week",
-                  label: "This Week",
-                },
-                {
-                  key: "month",
-                  label: "This Month",
-                },
-                {
-                  key: "year",
-                  label: "This Year",
-                },
-                {
-                  key: "custom",
-                  label: "Custom",
-                },
+                { key: "today", label: "Today" },
+                { key: "week", label: "This Week" },
+                { key: "month", label: "This Month" },
+                { key: "year", label: "This Year" },
+                { key: "custom", label: "Custom" },
               ].map((option) => {
                 const selected = filterType === option.key;
 
@@ -1621,10 +1667,8 @@ export default function History() {
                       backgroundColor: selected
                         ? COLORS.emeraldDark
                         : COLORS.emeraldLight,
-
                       paddingHorizontal: 14,
                       paddingVertical: 9,
-
                       borderRadius: 16,
                     }}
                   >
@@ -1632,7 +1676,6 @@ export default function History() {
                       style={{
                         fontSize: 12,
                         fontWeight: "700",
-
                         color: selected ? COLORS.white : "#0B6B4F",
                       }}
                     >
@@ -1642,8 +1685,6 @@ export default function History() {
                 );
               })}
             </View>
-
-            {/* CUSTOM DATE RANGE */}
 
             {filterType === "custom" && (
               <View>
@@ -1657,8 +1698,6 @@ export default function History() {
                 >
                   Custom Date Range
                 </Text>
-
-                {/* FROM */}
 
                 <Pressable
                   onPress={() => setShowFromPicker(true)}
@@ -1707,8 +1746,6 @@ export default function History() {
                   </View>
                 </Pressable>
 
-                {/* TO */}
-
                 <Pressable
                   onPress={() => setShowToPicker(true)}
                   style={{
@@ -1755,8 +1792,6 @@ export default function History() {
                   </View>
                 </Pressable>
 
-                {/* FROM DATE PICKER */}
-
                 {showFromPicker && (
                   <DateTimePicker
                     value={fromDate}
@@ -1764,10 +1799,8 @@ export default function History() {
                     display="calendar"
                     onChange={(event, date) => {
                       setShowFromPicker(false);
-
                       if (date) {
                         setFromDate(date);
-
                         if (date > toDate) {
                           setToDate(date);
                         }
@@ -1775,8 +1808,6 @@ export default function History() {
                     }}
                   />
                 )}
-
-                {/* TO DATE PICKER */}
 
                 {showToPicker && (
                   <DateTimePicker
@@ -1786,7 +1817,6 @@ export default function History() {
                     minimumDate={fromDate}
                     onChange={(event, date) => {
                       setShowToPicker(false);
-
                       if (date) {
                         setToDate(date);
                       }
@@ -1796,28 +1826,16 @@ export default function History() {
               </View>
             )}
 
-            {/* APPLY */}
-
             <Pressable
               onPress={() => setFilterModalVisible(false)}
               style={{
                 marginTop: 20,
-
                 backgroundColor: COLORS.emeraldDark,
-
                 paddingVertical: 14,
-
                 borderRadius: 16,
-
                 alignItems: "center",
-
                 shadowColor: COLORS.primary,
-
-                shadowOffset: {
-                  width: 0,
-                  height: 3,
-                },
-
+                shadowOffset: { width: 0, height: 3 },
                 shadowOpacity: 0.15,
                 shadowRadius: 5,
                 elevation: 3,
@@ -1834,6 +1852,51 @@ export default function History() {
               </Text>
             </Pressable>
           </View>
+        </View>
+      </Modal>
+
+      {/* =================================================
+          FULL SCREEN PHOTO VIEWER
+      ================================================= */}
+      <Modal
+        visible={!!photoViewer}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setPhotoViewer(null)}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: "rgba(0,0,0,0.95)",
+            justifyContent: "center",
+            alignItems: "center",
+          }}
+        >
+          {photoViewer && (
+            <Image
+              source={{ uri: photoViewer }}
+              style={{ width: "100%", height: "80%" }}
+              resizeMode="contain"
+            />
+          )}
+
+          <Pressable
+            onPress={() => setPhotoViewer(null)}
+            style={{
+              position: "absolute",
+              top: 50,
+              right: 20,
+              width: 40,
+              height: 40,
+              borderRadius: 20,
+              backgroundColor: "rgba(255,255,255,0.15)",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <X size={22} color="#fff" />
+          </Pressable>
         </View>
       </Modal>
     </View>
@@ -1880,6 +1943,7 @@ const DetailRow = ({ label, value }: { label: string; value: string }) => (
     </Text>
   </View>
 );
+
 /* =========================================================
    SUMMARY BOX
 ========================================================= */
@@ -1888,17 +1952,12 @@ const SummaryBox = ({ label, value, color, bg, icon: Icon }: any) => (
   <View
     style={{
       flex: 1,
-
       backgroundColor: bg,
-
       borderRadius: 18,
-
       paddingVertical: 15,
       paddingHorizontal: 5,
-
       alignItems: "center",
       justifyContent: "center",
-
       minHeight: 112,
     }}
   >
@@ -1909,9 +1968,7 @@ const SummaryBox = ({ label, value, color, bg, icon: Icon }: any) => (
         fontSize: 22,
         fontWeight: "800",
         color,
-
         marginTop: 5,
-
         letterSpacing: -0.5,
       }}
     >
@@ -1923,11 +1980,8 @@ const SummaryBox = ({ label, value, color, bg, icon: Icon }: any) => (
         fontSize: 10,
         color: "#718078",
         fontWeight: "600",
-
         textAlign: "center",
-
         marginTop: 3,
-
         includeFontPadding: false,
       }}
     >

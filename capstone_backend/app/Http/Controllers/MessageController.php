@@ -7,9 +7,19 @@ use App\Models\MessageTarget;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use App\Events\MessageSent;
+use App\Models\User;
+use App\Models\Shift;
 
 class MessageController extends Controller
 {
+    // Who can message whom (used by store() and chatUsers())
+    private const CHAT_RULES = [
+        'guest' => ['admin', 'staff'],
+        'staff' => ['admin', 'staff', 'guest'],
+        'admin' => ['admin', 'staff', 'guest', 'cashier'],
+        'cashier' => ['admin'],
+    ];
+
     public function index()
     {
         return response()->json(
@@ -28,6 +38,7 @@ class MessageController extends Controller
         ]);
 
         $sender = \App\Models\User::findOrFail($validated['sender_id']);
+        $allowed = self::CHAT_RULES[strtolower($sender->role)] ?? [];
 
         // VALIDATE ROLE RULES
         foreach ($validated['targets'] as $target) {
@@ -36,31 +47,18 @@ class MessageController extends Controller
                 $target['target_id']
             );
 
-            // guest → staff NOT allowed
-            if (
-                $sender->role === 'guest' &&
-                $receiver->role === 'staff'
-            ) {
-                return response()->json([
-                    'error' => 'Guest can only message admin'
-                ], 403);
-            }
-
-            // staff → guest NOT allowed
-            if (
-                $sender->role === 'staff' &&
-                $receiver->role === 'guest'
-            ) {
-                return response()->json([
-                    'error' => 'Staff cannot message guest'
-                ], 403);
-            }
-
             // prevent self messaging
             if ($sender->id === $receiver->id) {
                 return response()->json([
                     'error' => 'You cannot message yourself'
                 ], 400);
+            }
+
+            // role rules
+            if (!in_array(strtolower($receiver->role), $allowed, true)) {
+                return response()->json([
+                    'error' => "{$sender->role} cannot message {$receiver->role}"
+                ], 403);
             }
         }
 
@@ -155,62 +153,39 @@ class MessageController extends Controller
     public function chatUsers()
     {
         $currentUser = Auth::user();
+        $roles = self::CHAT_RULES[strtolower($currentUser->role)] ?? [];
 
-        if ($currentUser->role === 'guest') {
-
-            // guest → admin only
-            $users = \App\Models\User::where(
-                'role',
-                'admin'
-            )->get();
-        } elseif ($currentUser->role === 'admin') {
-
-            // admin → guest + staff
-            $users = \App\Models\User::whereIn(
-                'role',
-                ['guest', 'staff']
-            )->get();
-        } elseif ($currentUser->role === 'staff') {
-
-            // staff → admin only
-            $users = \App\Models\User::where(
-                'role',
-                'admin'
-            )->get();
-        } else {
-            $users = [];
-        }
-
-        return response()->json($users);
+        return response()->json(
+            \App\Models\User::whereIn('role', $roles)
+                ->where('id', '!=', $currentUser->id)
+                ->get()
+        );
     }
 
     public function conversations()
     {
-        $currentUserId = Auth::id();
+        $currentUser = Auth::user();
 
-        if (!$currentUserId) {
+        if (!$currentUser) {
             return response()->json([
                 'error' => 'Unauthorized'
             ], 401);
         }
+
+        $currentUserId = $currentUser->id;
 
         $messages = MessageTarget::with([
             'message.sender',
             'user'
         ])
             ->where(function ($q) use ($currentUserId) {
-
                 // RECEIVED
                 $q->where('target_id', $currentUserId)
-
                     // SENT
                     ->orWhereHas(
                         'message',
                         function ($q2) use ($currentUserId) {
-                            $q2->where(
-                                'sender_id',
-                                $currentUserId
-                            );
+                            $q2->where('sender_id', $currentUserId);
                         }
                     );
             })
@@ -218,45 +193,68 @@ class MessageController extends Controller
 
         $conversations = $messages->groupBy(
             function ($item) use ($currentUserId) {
-
-                return $item->message->sender_id
-                    == $currentUserId
+                return $item->message->sender_id == $currentUserId
                     ? $item->target_id
                     : $item->message->sender_id;
             }
         )->map(function ($group) use ($currentUserId) {
 
-            $sorted = $group->sortByDesc(
-                'message.created_at'
-            );
-
+            // Kuhanin ang pinakabagong message
+            $sorted = $group->sortByDesc('message.created_at');
             $lastMessage = $sorted->first();
 
-            $otherUser =
-                $lastMessage->message->sender_id == $currentUserId
+            // Kunin ang kausap
+            $otherUser = $lastMessage->message->sender_id == $currentUserId
                 ? $lastMessage->user
                 : $lastMessage->message->sender;
 
+            // Kung walang user (hal. na-delete), i-skip para hindi mag-crash
+            if (!$otherUser) {
+                return null;
+            }
+
             return [
                 'user' => $otherUser,
-                'last_message' =>
-                $lastMessage->message->message,
-                'last_sender_id' =>
-                $lastMessage->message->sender_id,
+                'last_message' => $lastMessage->message->message,
+                'last_sender_id' => $lastMessage->message->sender_id,
                 'unread' => $group
-                    ->where(
-                        'target_id',
-                        $currentUserId
-                    )
+                    ->where('target_id', $currentUserId)
                     ->where('is_read', false)
                     ->count(),
-                'created_at' =>
-                $lastMessage->message->created_at
+                'created_at' => $lastMessage->message->created_at
             ];
         })
+            ->filter()
             ->sortByDesc('created_at')
             ->values();
 
         return response()->json($conversations);
+    }
+
+    public function frontDesk()
+    {
+        // Staff na may open shift sa inn (front desk)
+        $shift = Shift::with('openedBy')
+            ->where('department', 'inn')
+            ->whereNull('closed_at')
+            ->latest('opened_at')
+            ->first();
+
+        $staff = $shift?->openedBy;
+
+        // Fallback sa admin kung walang naka-shift
+        $user = $staff ?? User::whereRaw('LOWER(role) = ?', ['admin'])->first();
+
+        return response()->json([
+            'user' => $user,
+            'is_fallback' => !$staff,
+        ]);
+    }
+
+    public function support()
+    {
+        return response()->json([
+            'user' => User::whereRaw('LOWER(role) = ?', ['admin'])->first(),
+        ]);
     }
 }

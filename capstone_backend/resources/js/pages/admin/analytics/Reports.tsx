@@ -5,6 +5,8 @@ import React, {
     useCallback,
     useRef,
     useLayoutEffect,
+    Suspense,
+    lazy,
 } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,21 +42,24 @@ import {
 } from "lucide-react";
 
 import api from "@/services/api";
+import PageLoader from "@/components/PageLoader";
 import logo from "../../../../images/logo.png";
 import { cn } from "@/lib/utils";
 
 // Report components
-import DashboardReport from "./reportNav/DashboardReport";
-import BookingReports from "./reportNav/BookingReports";
-import GuestReports from "./reportNav/GuestReports";
-import RevenueReports from "./reportNav/RevenueReports";
-import TransactionReports from "./reportNav/TransactionReports";
-import OccupancyReports from "./reportNav/OccupancyReports";
-import HousekeepingReports from "./reportNav/HousekeepingReports";
-import MaintenanceReports from "./reportNav/MaintenanceReports";
-import IncidentReports from "./reportNav/IncidentReports";
-import GuestReviews from "./reportNav/GuestReviews";
-import InquiriesReports from "./reportNav/InquiriesReports";
+const DashboardReport = lazy(() => import("./reportNav/DashboardReport"));
+const BookingReports = lazy(() => import("./reportNav/BookingReports"));
+const GuestReports = lazy(() => import("./reportNav/GuestReports"));
+const RevenueReports = lazy(() => import("./reportNav/RevenueReports"));
+const TransactionReports = lazy(() => import("./reportNav/TransactionReports"));
+const OccupancyReports = lazy(() => import("./reportNav/OccupancyReports"));
+const HousekeepingReports = lazy(
+    () => import("./reportNav/HousekeepingReports"),
+);
+const MaintenanceReports = lazy(() => import("./reportNav/MaintenanceReports"));
+const IncidentReports = lazy(() => import("./reportNav/IncidentReports"));
+const GuestReviews = lazy(() => import("./reportNav/GuestReviews"));
+const InquiriesReports = lazy(() => import("./reportNav/InquiriesReports"));
 
 // Sub-components
 import ReportSettingsDrawer from "./components/ReportSettingsDrawer";
@@ -1726,7 +1731,7 @@ export default function Reports() {
         return acc;
     }, {});
 
-    const renderContent = () => {
+    const renderReport = () => {
         const props: ReportProps = {
             start,
             end,
@@ -1767,6 +1772,18 @@ export default function Reports() {
                 return <DashboardReport {...props} />;
         }
     };
+
+    const renderContent = () => (
+        <Suspense
+            fallback={
+                <div data-loading="true">
+                    <PageLoader />
+                </div>
+            }
+        >
+            {renderReport()}
+        </Suspense>
+    );
 
     const effectivelyCollapsed = isPrintPreview ? false : sidebarCollapsed;
 

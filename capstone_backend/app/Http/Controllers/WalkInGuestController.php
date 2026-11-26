@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\Cache;
 use App\Services\NotificationService;
 use Illuminate\Support\Facades\Log;
 use App\Models\StaffActivityLog;
+use App\Models\RoomIncident;
 
 class WalkInGuestController extends Controller
 {
@@ -236,6 +237,28 @@ class WalkInGuestController extends Controller
         try {
 
             $guest = WalkInGuest::findOrFail($validated['guest_id']);
+
+            // BLOCK: may unsettled damage pa ang guest
+            $unsettled = RoomIncident::with('room:id,room_number')
+                ->where('report_type', 'damaged')
+                ->whereNull('settled_at')
+                ->whereHas('booking', fn($q) => $q->where('walk_in_guest_id', $guest->id))
+                ->get();
+
+            if ($unsettled->isNotEmpty()) {
+                DB::rollBack();
+
+                $total = $unsettled->sum(fn($i) => (float) ($i->damage_cost ?? 0));
+                $rooms = $unsettled->pluck('room.room_number')->filter()->unique()->implode(', ');
+
+                return response()->json([
+                    'message' => 'This guest has unsettled damage'
+                        . ($rooms ? " (Room {$rooms})" : '')
+                        . ($total > 0 ? ' totaling ₱' . number_format($total, 2) : '')
+                        . '. Please settle it first before checking in.',
+                    'unsettled_damages' => $unsettled,
+                ], 422);
+            }
 
             $paymentLegs = $validated['payments'] ?? null;
             $isSplit = false;

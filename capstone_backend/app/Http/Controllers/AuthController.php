@@ -111,7 +111,11 @@ class AuthController extends Controller
             'last_name'  => 'required|string|max:255',
             'email'      => 'required|email',
             'password'   => 'required|string|min:8|confirmed',
-            'contact_number' => 'nullable|string',
+            'contact_number' => [
+                'nullable',
+                'digits:11',
+                'regex:/^09\d{9}$/',
+            ],
             'address' => 'nullable|string',
         ], [
             'password.confirmed' => 'Passwords do not match.',
@@ -374,6 +378,154 @@ class AuthController extends Controller
         return $response;
     }
 
+
+    public function forgotPasswordMobile(Request $request)
+    {
+        $request->validate([
+            'email' => 'required|email',
+        ]);
+
+        $response = response()->json([
+            'message' => 'If that email is registered, we sent a password reset code.',
+        ]);
+
+        $user = User::where('email', $request->email)->first();
+
+        if (!$user || !$user->is_active) {
+            return $response;
+        }
+
+        // 60-second cooldown
+        $recentlyRequested = PasswordResetToken::where('user_id', $user->id)
+            ->where('created_at', '>', now()->subSeconds(60))
+            ->exists();
+
+        if ($recentlyRequested) {
+            return $response;
+        }
+
+        // Generate 6-digit code
+        $plainToken = (string) rand(100000, 999999);
+
+        // Delete previous reset tokens
+        PasswordResetToken::where('user_id', $user->id)->delete();
+
+        // Store hashed OTP
+        PasswordResetToken::create([
+            'user_id'    => $user->id,
+            'token'      => hash('sha256', $plainToken),
+            'expires_at' => now()->addMinutes(30),
+        ]);
+
+        $html = "
+    <div style='font-family: Arial, sans-serif; max-width:600px; margin:auto; padding:20px; border:1px solid #e5e7eb; border-radius:10px;'>
+
+        <h2 style='color:#16a34a; text-align:center;'>
+            Lynn Ennia's Travelers Inn
+        </h2>
+
+        <p>Hello {$user->first_name},</p>
+
+        <p>We received a request to reset your password.
+        Enter this 6-digit code in your mobile application:</p>
+
+        <div style='
+            text-align:center;
+            font-size:36px;
+            font-weight:bold;
+            letter-spacing:8px;
+            color:#16a34a;
+            margin:25px 0;
+        '>
+            {$plainToken}
+        </div>
+
+        <p>This code will expire in <strong>30 minutes</strong>.</p>
+
+        <p>If you did not request this, you can safely ignore this email.
+        Your password will not change.</p>
+
+        <hr>
+
+        <small style='color:#6b7280;'>
+            Please do not share this code with anyone.
+        </small>
+
+    </div>";
+
+        $sent = $this->sendMail(
+            $user,
+            'Reset your password',
+            $html
+        );
+
+        if (!$sent) {
+            PasswordResetToken::where('user_id', $user->id)->delete();
+        }
+
+        return $response;
+    }
+
+
+    // VERIFY MOBILE PASSWORD RESET OTP
+    public function verifyPasswordResetOtp(Request $request)
+    {
+        $request->validate([
+            'email' => 'required|email',
+            'otp' => 'required|digits:6',
+        ]);
+
+        $user = User::where('email', $request->email)->first();
+
+        if (!$user || !$user->is_active) {
+            return response()->json([
+                'message' => 'Invalid or expired reset code.',
+            ], 400);
+        }
+
+        $record = PasswordResetToken::where('user_id', $user->id)
+            ->whereNull('used_at')
+            ->where('expires_at', '>', now())
+            ->latest()
+            ->first();
+
+        if (!$record) {
+            return response()->json([
+                'message' => 'Invalid or expired reset code. Please request a new code.',
+            ], 400);
+        }
+
+        // Maximum of 5 incorrect attempts
+        if ($record->attempts >= 5) {
+            return response()->json([
+                'message' => 'Too many incorrect attempts. Please request a new reset code.',
+            ], 429);
+        }
+
+        $submittedHash = hash('sha256', $request->otp);
+
+        if (!hash_equals($record->token, $submittedHash)) {
+            $record->increment('attempts');
+
+            return response()->json([
+                'message' => 'Incorrect reset code. Please try again.',
+                'remaining_attempts' => max(0, 4 - $record->attempts),
+            ], 400);
+        }
+
+        // OTP is correct
+        $record->update([
+            'verified_at' => now(),
+        ]);
+
+        return response()->json([
+            'message' => 'Password reset code verified successfully.',
+            'verified' => true,
+        ]);
+    }
+
+
+
     // STEP 2: user opens the link and submits a new password
     public function resetPassword(Request $request)
     {
@@ -396,6 +548,7 @@ class AuthController extends Controller
             return $invalid;
         }
 
+
         $record = PasswordResetToken::where('user_id', $user->id)
             ->where('token', hash('sha256', $request->token))
             ->whereNull('used_at')
@@ -405,6 +558,17 @@ class AuthController extends Controller
         if (!$record) {
             return $invalid;
         }
+
+        // MOBILE: six-digit OTP must be verified first
+        if (
+            preg_match('/^\d{6}$/', $request->token) &&
+            !$record->verified_at
+        ) {
+            return response()->json([
+                'message' => 'Please verify your reset code before changing your password.',
+            ], 403);
+        }
+
 
         $user->update([
             'password' => Hash::make($request->password),
@@ -545,8 +709,9 @@ class AuthController extends Controller
     public function mobileLogin(Request $request)
     {
         $request->validate([
-            'email' => 'required',
-            'password' => 'required'
+            'email' => 'required|email',
+            'password' => 'required',
+            'remember' => 'sometimes|boolean',
         ]);
 
         $user = User::where('email', $request->email)->first();
@@ -595,7 +760,17 @@ class AuthController extends Controller
             ], 403);
         }
 
-        $token = $user->createToken('mobile')->plainTextToken;
+        $remember = $request->boolean('remember');
+
+        $expiresAt = $remember
+            ? now()->addDays(7)
+            : now()->addHours(8);
+
+        $token = $user->createToken(
+            'mobile',
+            ['*'],
+            $expiresAt
+        )->plainTextToken;
 
         return response()->json([
             'user' => $user,

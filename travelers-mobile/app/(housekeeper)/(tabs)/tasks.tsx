@@ -15,7 +15,7 @@ import {
 } from "react-native";
 
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useState, useCallback, useMemo } from "react";
+import { useState, useCallback, useMemo, useRef } from "react";
 import { useFocusEffect } from "@react-navigation/native";
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 
@@ -73,6 +73,8 @@ export default function Tasks() {
   const [searchQuery, setSearchQuery] = useState("");
 
   const [selectedFilter, setSelectedFilter] = useState<FilterKey>("all");
+
+  const hasLoadedTasks = useRef(false);
 
   // =========================================================
   // GET TASKS
@@ -182,7 +184,14 @@ export default function Tasks() {
 
   useFocusEffect(
     useCallback(() => {
-      getTasks();
+      if (!hasLoadedTasks.current) {
+        // First open: full page loader
+        hasLoadedTasks.current = true;
+        getTasks();
+      } else {
+        // Every time the tab is opened again: silent reload (no flicker)
+        getTasks(true);
+      }
 
       return undefined;
     }, [showAll]),
@@ -381,7 +390,7 @@ export default function Tasks() {
     try {
       setProcessingId(roomId);
 
-      const isActualDamage = hasDamage && reportType !== "found";
+     const isActualDamage = hasDamage && reportType === "damaged";
 
       // -----------------------------------------------------
       // 1. COMPLETE CLEANING
@@ -767,8 +776,6 @@ export default function Tasks() {
 
             {/* STATUS */}
 
-            {/* STATUS */}
-
             <View
               style={{
                 flexDirection: "row",
@@ -844,47 +851,83 @@ export default function Tasks() {
             {item.status === "ongoing" && (
               <>
                 {/* REPORT BUTTON */}
-
                 <TouchableOpacity
                   disabled={isProcessing}
                   onPress={() => setReportModalVisible(true)}
                   activeOpacity={0.85}
                   style={{
                     alignSelf: "flex-start",
-
+                    flexDirection: "row",
+                    alignItems: "center",
                     paddingHorizontal: 10,
                     paddingVertical: 6,
-
                     borderRadius: 10,
-
                     marginBottom: 7,
-
+                    borderWidth: 1,
+                    // DARKER BORDER FOR DEFAULT STATE
                     backgroundColor: hasDamage
                       ? isFound
                         ? "#EAF2FF"
                         : "#FFF0EE"
-                      : "#F0EEE7",
+                      : "#FFF0EE",
+                    borderColor: hasDamage
+                      ? isFound
+                        ? "#D6E5FF"
+                        : "#F0B5B0"
+                      : "#F0B5B0",
                   }}
                 >
+                  {/* ICONS */}
+                  {hasDamage ? (
+                    isFound ? (
+                      <Feather
+                        name="package"
+                        size={11}
+                        color="#2563EB"
+                        style={{ marginRight: 5 }}
+                      />
+                    ) : reportType === "lost" ? (
+                      <Feather
+                        name="search"
+                        size={11}
+                        color="#DC2626"
+                        style={{ marginRight: 5 }}
+                      />
+                    ) : (
+                      <Feather
+                        name="alert-triangle"
+                        size={11}
+                        color="#DC2626"
+                        style={{ marginRight: 5 }}
+                      />
+                    )
+                  ) : (
+                    <Feather
+                      name="alert-circle"
+                      size={11}
+                      color="#DC2626"
+                      style={{ marginRight: 5 }}
+                    />
+                  )}
+
                   <Text
                     style={{
                       fontSize: 9,
                       fontWeight: "700",
-
                       color: hasDamage
                         ? isFound
                           ? "#2563EB"
                           : "#DC2626"
-                        : "#59655F",
+                        : "#DC2626",
                     }}
                   >
                     {hasDamage
                       ? isFound
-                        ? "📦 Found Item"
+                        ? "Found Item"
                         : reportType === "lost"
-                          ? "⚠️ Lost Item"
-                          : "⚠️ Damage Reported"
-                      : "🚩 Report Issue"}
+                          ? "Lost Item"
+                          : "Damage Reported"
+                      : "Report Issue"}
                   </Text>
                 </TouchableOpacity>
 
@@ -921,7 +964,7 @@ export default function Tasks() {
                         fontWeight: "800",
                       }}
                     >
-                      🧹 In Progress
+                      In Progress
                     </Text>
                   </View>
 

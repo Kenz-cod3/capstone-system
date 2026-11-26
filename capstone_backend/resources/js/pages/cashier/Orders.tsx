@@ -1,10 +1,6 @@
 /**
  * Point of Sale — "Ticket Rail" design
- *
- * Payment methods:
- *   cash  - recorded immediately via POST /order-payments
- *   qrph  - PayMongo dynamic QR; the webhook records the payment
- *   split - cash portion + QRPH for the remainder
+ * Fully theme-aware using CSS variables from index.css.
  */
 
 import React, { useEffect, useState } from "react";
@@ -80,6 +76,21 @@ export default function Orders() {
     >("cash");
     const [isProcessingOrder, setIsProcessingOrder] = useState(false);
 
+    const [isDark, setIsDark] = useState(() =>
+        document.documentElement.classList.contains("dark"),
+    );
+
+    useEffect(() => {
+        const observer = new MutationObserver(() => {
+            setIsDark(document.documentElement.classList.contains("dark"));
+        });
+        observer.observe(document.documentElement, {
+            attributes: true,
+            attributeFilter: ["class"],
+        });
+        return () => observer.disconnect();
+    }, []);
+
     useEffect(() => {
         fetchMenu();
     }, []);
@@ -93,17 +104,21 @@ export default function Orders() {
         }
     };
 
+    // ✅ Helper para malaman kung ilan ang nasa cart para sa isang item
+    const getCartQuantity = (id: number) => {
+        const item = cart.find((i) => i.id === id);
+        return item ? item.quantity : 0;
+    };
+
     const isItemAvailable = (item: any) => {
-        return item.stock_quantity > 0 && !item.is_disabled;
+        // ✅ Ibawas muna ang nasa cart para malaman kung may natitira pa
+        const remaining = item.stock_quantity - getCartQuantity(item.id);
+        return remaining > 0 && !item.is_disabled;
     };
 
     const addToCart = (item: any) => {
-        if (!isItemAvailable(item)) {
-            if (item.stock_quantity <= 0) {
-                toast.error(`${item.name} is out of stock!`);
-            } else if (item.is_disabled) {
-                toast.error(`${item.name} is currently unavailable!`);
-            }
+        if (item.is_disabled) {
+            toast.error(`${item.name} is currently unavailable!`);
             return;
         }
 
@@ -121,6 +136,12 @@ export default function Orders() {
                     i.id === item.id ? { ...i, quantity: i.quantity + 1 } : i,
                 );
             }
+            
+            if (item.stock_quantity <= 0) {
+                toast.error(`${item.name} is out of stock!`);
+                return prev;
+            }
+
             toast.success(`${item.name} added to cart`);
             return [...prev, { ...item, quantity: 1 }];
         });
@@ -183,9 +204,6 @@ export default function Orders() {
             minimumFractionDigits: 2,
         }).format(isNaN(amount) ? 0 : amount);
 
-    // -----------------------------------------------------------------------
-    // Receipt helpers
-    // -----------------------------------------------------------------------
     const cartToReceiptItems = (): OrderReceiptItem[] =>
         cart.map((i: any) => ({
             name: i.name,
@@ -193,8 +211,6 @@ export default function Orders() {
             price: Number(i.price),
         }));
 
-    // Kunin ang QRPH reference: galing sa saved order payments (webhook/fallback),
-    // o sa PayMongo status kung wala pa
     const getQrReference = (order: any, fallback?: string | null) => {
         const qrPayment = (order?.payments || []).find(
             (p: any) =>
@@ -205,7 +221,6 @@ export default function Orders() {
         return qrPayment?.gcash_reference ?? fallback ?? null;
     };
 
-    // Receipt after a QRPH or split payment is confirmed
     const openQrReceipt = (q: QrState, reference?: string | null) => {
         const orderTotal = q.items.reduce(
             (s, i) => s + i.price * i.quantity,
@@ -224,9 +239,6 @@ export default function Orders() {
         });
     };
 
-    // -----------------------------------------------------------------------
-    // Reset / cancel
-    // -----------------------------------------------------------------------
     const resetPos = () => {
         setCart([]);
         setCashAmount("");
@@ -249,23 +261,15 @@ export default function Orders() {
         fetchMenu();
     };
 
-    // -----------------------------------------------------------------------
-    // Poll QR status
-    //
-    // HINDI tayo mag-sasabi ng success hangga't hindi confirmed ng DB
-    // na paid na ang order. Kung hindi pa, magsa-save tayo ng payment
-    // manually (fallback) at magre-recheck.
-    // -----------------------------------------------------------------------
     useEffect(() => {
         if (!qr) return;
 
         let attempts = 0;
-        const MAX_ATTEMPTS = 60; // 60 * 2s = 2 minutes max wait
+        const MAX_ATTEMPTS = 60;
 
         const timer = setInterval(async () => {
             attempts++;
 
-            // Timeout: QR expired or too many attempts
             if (Date.now() > qr.expiresAt || attempts > MAX_ATTEMPTS) {
                 clearInterval(timer);
                 await cancelQr("QR expired");
@@ -273,21 +277,18 @@ export default function Orders() {
             }
 
             try {
-                // 1) Check PayMongo status
                 const { data } = await api.get(
                     `/orders/qr-status/${qr.intentId}`,
-                    { params: { client_key: qr.clientKey } },
+                    {
+                        params: { client_key: qr.clientKey },
+                    },
                 );
 
-                // 2) If PayMongo says succeeded, verify the DB has the payment
                 if (data.status === "succeeded") {
                     try {
-                        // Check if webhook already saved the OrderPayment
                         const orderRes = await api.get(`/orders/${qr.orderId}`);
                         const order = orderRes.data;
 
-                        // Calculate total PAID from order_payments
-                        // (filter by payment_status === 'paid')
                         const totalPaid = (order.payments || [])
                             .filter((p: any) => p.payment_status === "paid")
                             .reduce(
@@ -296,9 +297,7 @@ export default function Orders() {
                                 0,
                             );
 
-                        // Check if the order is already marked as paid
                         if (order.order_status === "paid") {
-                            // Webhook already handled it — success na!
                             clearInterval(timer);
                             toast.success(
                                 "QR payment received. Order completed!",
@@ -311,11 +310,9 @@ export default function Orders() {
                             return;
                         }
 
-                        // If not yet paid, save the payment manually (fallback)
                         if (totalPaid < order.total_amount) {
                             const remaining = order.total_amount - totalPaid;
 
-                            // Save QRPH payment (webhook fallback)
                             await api.post("/order-payments", {
                                 order_id: qr.orderId,
                                 amount: remaining,
@@ -323,7 +320,6 @@ export default function Orders() {
                                 gcash_reference: data.payment_id,
                             });
 
-                            // Save cash portion if split payment
                             if (qr.cash > 0) {
                                 await api.post("/order-payments", {
                                     order_id: qr.orderId,
@@ -332,7 +328,6 @@ export default function Orders() {
                                 });
                             }
 
-                            // Re-check the order to confirm it's now paid
                             const finalRes = await api.get(
                                 `/orders/${qr.orderId}`,
                             );
@@ -351,18 +346,14 @@ export default function Orders() {
                                 );
                                 resetPos();
                             } else {
-                                // Still not paid? Wait for next poll
                                 console.warn(
                                     "Payment saved but order not marked paid yet. Retrying...",
                                 );
                             }
                         } else {
-                            // Total paid na pero hindi pa naka-mark as paid?
-                            // I-update natin ang order manually
                             await api.put(`/orders/${qr.orderId}`, {
                                 order_status: "paid",
                             });
-
                             clearInterval(timer);
                             toast.success(
                                 "QR payment received. Order completed!",
@@ -374,27 +365,21 @@ export default function Orders() {
                             resetPos();
                         }
                     } catch (dbErr: any) {
-                        // DB save failed — keep polling, don't reset POS
                         console.error(
                             "Failed to verify/save payment:",
                             dbErr?.response?.data || dbErr,
                         );
                     }
                 }
-                // Kung 'pending' pa ang status, maghintay lang tayo
-                // Walang gagawin — hindi mag-sasabi ng success
             } catch {
                 // ignore transient polling errors
             }
-        }, 2000); // Poll every 2 seconds
+        }, 2000);
 
         return () => clearInterval(timer);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [qr]);
 
-    // -----------------------------------------------------------------------
-    // Process order
-    // -----------------------------------------------------------------------
     const processOrder = async () => {
         if (cart.length === 0) {
             toast.error("Please add items to cart first");
@@ -454,7 +439,6 @@ export default function Orders() {
                 });
                 resetPos();
             } else {
-                // qrph or split
                 const { data } = await api.post(`/orders/${newOrderId}/qrph`, {
                     amount: qrAmount,
                 });
@@ -492,20 +476,26 @@ export default function Orders() {
         ...new Set(menu.map((item) => item.category).filter(Boolean)),
     ];
 
-    const filteredMenu = menu.filter((item) => {
-        const matchesSearch = item.name
-            .toLowerCase()
-            .includes(searchTerm.toLowerCase());
-        const matchesCategory =
-            selectedCategory === "All" || item.category === selectedCategory;
-        return matchesSearch && matchesCategory;
-    });
+    const filteredMenu = menu
+        .filter((item) => {
+            const matchesSearch = item.name
+                .toLowerCase()
+                .includes(searchTerm.toLowerCase());
+            const matchesCategory =
+                selectedCategory === "All" || item.category === selectedCategory;
+            return matchesSearch && matchesCategory;
+        })
+        .sort((a, b) => {
+            // ✅ Descending: Pinakamaraming stock ang mauuna
+            return b.stock_quantity - a.stock_quantity;
+        });
 
     const getStockStatusText = (item: any) => {
+        const remaining = item.stock_quantity - getCartQuantity(item.id);
         if (item.is_disabled) return "Unavailable";
-        if (item.stock_quantity <= 0) return "Out of stock";
-        if (item.stock_quantity <= (item.low_stock_threshold || 5)) {
-            return `Only ${item.stock_quantity} left`;
+        if (remaining <= 0) return "Out of stock";
+        if (remaining <= (item.low_stock_threshold || 5)) {
+            return `Only ${remaining} left`;
         }
         return null;
     };
@@ -559,23 +549,23 @@ export default function Orders() {
     const payMeta = PAYMENT_META[paymentMethod];
 
     return (
-        <div className="h-full flex gap-4  p-4">
+        <div className="h-full flex gap-4 p-4 bg-[color:var(--app-bg)]">
             {/* LEFT — MENU */}
             <div className="w-3/5 flex flex-col h-full">
                 <div className="mb-4 flex-shrink-0">
-                    <p className="text-[11px] font-semibold tracking-[0.18em] text-[#a8822f] uppercase mb-1 font-['IBM_Plex_Mono']">
+                    <p className="text-[11px] font-semibold tracking-[0.18em] text-[color:var(--brand-text)] uppercase mb-1 font-['IBM_Plex_Mono']">
                         Point of sale
                     </p>
-                    <h2 className="font-['Space_Grotesk'] text-xl font-semibold text-[#1c2420]">
+                    <h2 className="font-['Space_Grotesk'] text-xl font-semibold text-[color:var(--ink)]">
                         Menu items{" "}
-                        <span className="text-[#8a8f83] text-sm font-normal font-['IBM_Plex_Mono']">
+                        <span className="text-[color:var(--ink-4)] text-sm font-normal font-['IBM_Plex_Mono']">
                             ({filteredMenu.length})
                         </span>
                     </h2>
                 </div>
 
                 <div className="mb-3 flex-shrink-0 overflow-x-auto">
-                    <div className="inline-flex items-center gap-1 bg-white border border-[#dde1d7] rounded-lg p-1">
+                    <div className="inline-flex items-center gap-1 bg-[color:var(--panel)] border border-[color:var(--border-soft)] rounded-lg p-1">
                         {categories.map((category) => {
                             const active = selectedCategory === category;
                             const meta =
@@ -596,7 +586,7 @@ export default function Orders() {
                                     className={`px-3.5 py-1.5 rounded-md text-[13px] font-medium transition-all flex items-center gap-1.5 whitespace-nowrap ${
                                         active
                                             ? "text-white"
-                                            : "text-[#5c6258] hover:bg-[#f5f6f2]"
+                                            : "text-[color:var(--ink-3)] hover:bg-[color:var(--panel-hover)]"
                                     }`}
                                 >
                                     {meta && (
@@ -612,11 +602,7 @@ export default function Orders() {
                                     {category}
                                     {category !== "All" && (
                                         <span
-                                            className={`font-['IBM_Plex_Mono'] text-[10px] ${
-                                                active
-                                                    ? "text-white/70"
-                                                    : "text-[#a8ad9f]"
-                                            }`}
+                                            className={`font-['IBM_Plex_Mono'] text-[10px] ${active ? "text-white/70" : "text-[color:var(--ink-4)]"}`}
                                         >
                                             {
                                                 menu.filter(
@@ -634,19 +620,23 @@ export default function Orders() {
                 </div>
 
                 <div className="relative mb-4 flex-shrink-0">
-                    <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#a8ad9f]" />
+                    <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[color:var(--ink-4)]" />
                     <input
                         type="text"
                         placeholder="Search product..."
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
-                        className="w-full border border-[#e4e7dd] rounded-md py-2.5 pl-10 pr-4 text-sm focus:outline-none focus:ring-2 focus:ring-[#a8822f]/30 focus:border-[#a8822f] bg-white"
+                        className="w-full border border-[color:var(--border-strong)] rounded-md py-2.5 pl-10 pr-4 text-sm focus:outline-none focus:ring-2 focus:ring-[#3ECF8E]/30 focus:border-[#3ECF8E] bg-[color:var(--panel)] text-[color:var(--ink)] placeholder:text-[color:var(--ink-4)]"
                     />
                 </div>
 
                 <div className="grid grid-cols-2 gap-3 overflow-auto pr-1 flex-1">
                     {filteredMenu.map((item) => {
-                        const available = isItemAvailable(item);
+                        // ✅ Kalkulahin ang natitirang stock base sa cart
+                        const inCartQty = getCartQuantity(item.id);
+                        const remainingStock = Math.max(0, item.stock_quantity - inCartQty);
+                        const available = remainingStock > 0 && !item.is_disabled;
+                        
                         const stockStatus = getStockStatusText(item);
                         const catMeta = categoryMeta(
                             item.category || "Uncategorized",
@@ -655,14 +645,14 @@ export default function Orders() {
                         return (
                             <div
                                 key={item.id}
-                                className={`bg-white rounded-lg border border-[#dde1d7] overflow-hidden transition-all ${
+                                className={`bg-[color:var(--panel)] rounded-lg border border-[color:var(--border-soft)] overflow-hidden transition-all ${
                                     available
                                         ? "hover:shadow-[0_10px_24px_-16px_rgba(28,36,32,0.35)] cursor-pointer"
                                         : "opacity-60 cursor-not-allowed"
                                 }`}
                             >
                                 <div className="flex flex-row h-full min-h-[104px]">
-                                    <div className="relative w-24 flex-shrink-0 bg-[#f5f6f2]">
+                                    <div className="relative w-24 flex-shrink-0 bg-[color:var(--panel-hover)]">
                                         {item.image_url ? (
                                             <img
                                                 src={item.image_url}
@@ -678,9 +668,7 @@ export default function Orders() {
                                                     getCategoryIcon(
                                                         item.category,
                                                     ),
-                                                    {
-                                                        className: "w-6 h-6",
-                                                    },
+                                                    { className: "w-6 h-6" },
                                                 )}
                                             </div>
                                         )}
@@ -692,7 +680,7 @@ export default function Orders() {
                                                 }}
                                             >
                                                 <span className="bg-[#a1402f] text-white text-[10px] px-1.5 py-0.5 rounded-full font-semibold">
-                                                    {item.stock_quantity <= 0
+                                                    {remainingStock <= 0
                                                         ? "Out"
                                                         : "Unavail."}
                                                 </span>
@@ -703,60 +691,64 @@ export default function Orders() {
                                     <div className="flex-1 p-2.5 flex flex-col justify-between min-w-0">
                                         <div>
                                             <h3
-                                                className={`font-medium text-[13px] leading-tight truncate ${
-                                                    available
-                                                        ? "text-[#1c2420]"
-                                                        : "text-[#8a8f83]"
-                                                }`}
+                                                className={`font-medium text-[13px] leading-tight truncate ${available ? "text-[color:var(--ink)]" : "text-[color:var(--ink-4)]"}`}
                                             >
                                                 {item.name}
                                             </h3>
                                             {stockStatus && available && (
-                                                <span className="inline-block mt-1 text-[10px] px-1.5 py-0.5 rounded-full bg-[#fbf1de] text-[#8a5a0f] font-medium">
+                                                <span className="inline-block mt-1 text-[10px] px-1.5 py-0.5 rounded-full bg-[color:var(--warn-bg)] text-[color:var(--warn-ink)] font-medium border border-[color:var(--warn-border)]">
                                                     {stockStatus}
                                                 </span>
                                             )}
                                         </div>
 
-                                        <div className="flex items-center justify-between mt-2">
+                                        {/* ✅ STOCK DISPLAY */}
+                                        <div className="flex flex-col mt-2">
+                                            <div className="flex items-center justify-between">
+                                                <span
+                                                    className={`font-['IBM_Plex_Mono'] font-semibold text-sm tabular-nums ${available ? "text-[color:var(--ink)]" : "text-[color:var(--ink-4)]"}`}
+                                                >
+                                                    ₱{item.price}
+                                                </span>
+                                                <button
+                                                    onClick={() =>
+                                                        addToCart(item)
+                                                    }
+                                                    disabled={!available}
+                                                    style={
+                                                        available
+                                                            ? {
+                                                                  backgroundColor:
+                                                                      DARK_MINT,
+                                                              }
+                                                            : undefined
+                                                    }
+                                                    onMouseEnter={(e) => {
+                                                        if (available)
+                                                            e.currentTarget.style.backgroundColor =
+                                                                DARK_MINT_HOVER;
+                                                    }}
+                                                    onMouseLeave={(e) => {
+                                                        if (available)
+                                                            e.currentTarget.style.backgroundColor =
+                                                                DARK_MINT;
+                                                    }}
+                                                    className={`px-2.5 py-1 text-xs rounded-md font-medium transition-all ${
+                                                        available
+                                                            ? "text-white active:scale-95"
+                                                            : "bg-[color:var(--border-soft)] cursor-not-allowed text-[color:var(--ink-4)]"
+                                                    }`}
+                                                >
+                                                    Add
+                                                </button>
+                                            </div>
                                             <span
-                                                className={`font-['IBM_Plex_Mono'] font-semibold text-sm tabular-nums ${
-                                                    available
-                                                        ? "text-[#1c2420]"
-                                                        : "text-[#a8ad9f]"
-                                                }`}
+                                                className={`text-[10px] font-medium mt-1 ${available ? "text-[color:var(--ink-3)]" : "text-[#a1402f]"}`}
                                             >
-                                                ₱{item.price}
+                                                {available
+                                                    ? `In stock: ${remainingStock}`
+                                                    : "Out of stock"}
                                             </span>
-                                            <button
-                                                onClick={() => addToCart(item)}
-                                                disabled={!available}
-                                                style={
-                                                    available
-                                                        ? {
-                                                              backgroundColor:
-                                                                  DARK_MINT,
-                                                          }
-                                                        : undefined
-                                                }
-                                                onMouseEnter={(e) => {
-                                                    if (available)
-                                                        e.currentTarget.style.backgroundColor =
-                                                            DARK_MINT_HOVER;
-                                                }}
-                                                onMouseLeave={(e) => {
-                                                    if (available)
-                                                        e.currentTarget.style.backgroundColor =
-                                                            DARK_MINT;
-                                                }}
-                                                className={`px-2.5 py-1 text-xs rounded-md font-medium transition-all ${
-                                                    available
-                                                        ? "text-white active:scale-95"
-                                                        : "bg-[#e4e7dd] cursor-not-allowed text-[#a8ad9f]"
-                                                }`}
-                                            >
-                                                Add
-                                            </button>
                                         </div>
                                     </div>
                                 </div>
@@ -765,9 +757,9 @@ export default function Orders() {
                     })}
 
                     {filteredMenu.length === 0 && (
-                        <div className="col-span-2 flex flex-col items-center justify-center py-16 bg-white rounded-lg border border-[#dde1d7]">
-                            <ShoppingBag className="h-10 w-10 text-[#dde1d7] mb-3" />
-                            <p className="text-[#8a8f83] text-sm">
+                        <div className="col-span-2 flex flex-col items-center justify-center py-16 bg-[color:var(--panel)] rounded-lg border border-[color:var(--border-soft)]">
+                            <ShoppingBag className="h-10 w-10 text-[color:var(--border-soft)] mb-3" />
+                            <p className="text-[color:var(--ink-4)] text-sm">
                                 No items found
                             </p>
                         </div>
@@ -776,15 +768,15 @@ export default function Orders() {
             </div>
 
             {/* RIGHT — CART & PAYMENT */}
-            <div className="w-2/5 flex flex-col bg-white rounded-lg border border-[#dde1d7] h-full overflow-hidden">
-                <div className="px-5 py-4 border-b border-[#dde1d7] flex-shrink-0 flex items-center gap-2">
-                    <ReceiptText className="w-4 h-4 text-[#a8822f]" />
+            <div className="w-2/5 flex flex-col bg-[color:var(--panel)] rounded-lg border border-[color:var(--border-soft)] h-full overflow-hidden">
+                <div className="px-5 py-4 border-b border-[color:var(--border-soft)] flex-shrink-0 flex items-center gap-2">
+                    <ReceiptText className="w-4 h-4 text-[color:var(--brand-text)]" />
                     <div>
-                        <h2 className="font-['Space_Grotesk'] font-semibold text-[15px] text-[#1c2420]">
+                        <h2 className="font-['Space_Grotesk'] font-semibold text-[15px] text-[color:var(--ink)]">
                             Current order
                         </h2>
                         {cart.length > 0 && (
-                            <p className="text-[11px] text-[#8a8f83] font-['IBM_Plex_Mono']">
+                            <p className="text-[11px] text-[color:var(--ink-4)] font-['IBM_Plex_Mono']">
                                 {cart.length} item{cart.length > 1 ? "s" : ""}{" "}
                                 in cart
                             </p>
@@ -795,8 +787,8 @@ export default function Orders() {
                 <div className="flex-1 overflow-auto p-4 space-y-2">
                     {cart.length === 0 ? (
                         <div className="flex flex-col items-center justify-center py-16">
-                            <ShoppingBag className="h-10 w-10 text-[#dde1d7] mb-3" />
-                            <p className="text-[#8a8f83] text-sm">
+                            <ShoppingBag className="h-10 w-10 text-[color:var(--border-soft)] mb-3" />
+                            <p className="text-[color:var(--ink-4)] text-sm">
                                 No items in cart
                             </p>
                         </div>
@@ -804,7 +796,7 @@ export default function Orders() {
                         cart.map((item) => {
                             const menuItem = menu.find((m) => m.id === item.id);
                             const isStillAvailable =
-                                menuItem && isItemAvailable(menuItem);
+                                menuItem && !menuItem.is_disabled;
                             const catMeta = categoryMeta(
                                 item.category || "Uncategorized",
                             )!;
@@ -812,9 +804,9 @@ export default function Orders() {
                             return (
                                 <div
                                     key={item.id}
-                                    className="flex items-center gap-3 p-2.5 bg-[#f9faf7] rounded-md"
+                                    className="flex items-center gap-3 p-2.5 bg-[color:var(--app-bg)] rounded-md border border-[color:var(--border-soft)]"
                                 >
-                                    <div className="w-9 h-9 rounded-md overflow-hidden bg-[#f5f6f2] flex-shrink-0">
+                                    <div className="w-9 h-9 rounded-md overflow-hidden bg-[color:var(--panel-hover)] flex-shrink-0">
                                         {item.image_url ? (
                                             <img
                                                 src={item.image_url}
@@ -832,10 +824,10 @@ export default function Orders() {
                                     </div>
 
                                     <div className="flex-1 min-w-0">
-                                        <h4 className="font-medium text-[#1c2420] text-[13px] truncate">
+                                        <h4 className="font-medium text-[color:var(--ink)] text-[13px] truncate">
                                             {item.name}
                                         </h4>
-                                        <p className="text-[#1f7a5c] font-['IBM_Plex_Mono'] font-semibold text-xs mt-0.5">
+                                        <p className="text-[color:var(--brand-text)] font-['IBM_Plex_Mono'] font-semibold text-xs mt-0.5">
                                             ₱{item.price}
                                         </p>
                                     </div>
@@ -843,11 +835,11 @@ export default function Orders() {
                                     <div className="flex items-center gap-1.5 flex-shrink-0">
                                         <button
                                             onClick={() => decrease(item.id)}
-                                            className="w-6 h-6 flex items-center justify-center rounded-full border border-[#dde1d7] hover:bg-[#f0f1eb] transition-colors"
+                                            className="w-6 h-6 flex items-center justify-center rounded-full border border-[color:var(--border-strong)] hover:bg-[color:var(--panel-hover)] transition-colors"
                                         >
-                                            <Minus className="h-3 w-3 text-[#5c6258]" />
+                                            <Minus className="h-3 w-3 text-[color:var(--ink-3)]" />
                                         </button>
-                                        <span className="w-5 text-center text-sm font-medium text-[#1c2420] font-['IBM_Plex_Mono']">
+                                        <span className="w-5 text-center text-sm font-medium text-[color:var(--ink)] font-['IBM_Plex_Mono']">
                                             {item.quantity}
                                         </span>
                                         <button
@@ -855,17 +847,17 @@ export default function Orders() {
                                             disabled={!isStillAvailable}
                                             className={`w-6 h-6 flex items-center justify-center rounded-full border transition-colors ${
                                                 isStillAvailable
-                                                    ? "border-[#dde1d7] hover:bg-[#f0f1eb]"
-                                                    : "border-[#e4e7dd] cursor-not-allowed opacity-50"
+                                                    ? "border-[color:var(--border-strong)] hover:bg-[color:var(--panel-hover)]"
+                                                    : "border-[color:var(--border-soft)] cursor-not-allowed opacity-50"
                                             }`}
                                         >
-                                            <Plus className="h-3 w-3 text-[#5c6258]" />
+                                            <Plus className="h-3 w-3 text-[color:var(--ink-3)]" />
                                         </button>
                                         <button
                                             onClick={() =>
                                                 removeFromCart(item.id)
                                             }
-                                            className="ml-0.5 text-[#a8ad9f] hover:text-[#a1402f] transition-colors"
+                                            className="ml-0.5 text-[color:var(--ink-4)] hover:text-[color:var(--danger-ink)] transition-colors"
                                         >
                                             <X className="h-4 w-4" />
                                         </button>
@@ -876,7 +868,7 @@ export default function Orders() {
                     )}
                 </div>
 
-                <div className="flex-shrink-0 border-t border-[#dde1d7]">
+                <div className="flex-shrink-0 border-t border-[color:var(--border-soft)]">
                     <div
                         className="relative px-5 pt-4 pb-3"
                         style={{ backgroundColor: DARK_MINT }}
@@ -894,7 +886,7 @@ export default function Orders() {
                             </span>
                         </div>
                         <div
-                            className="absolute -bottom-1.5 left-4 right-4 h-3 bg-white"
+                            className="absolute -bottom-1.5 left-4 right-4 h-3 bg-[color:var(--panel)]"
                             style={{
                                 maskImage:
                                     "radial-gradient(circle at 6px 0, transparent 5px, black 5.5px)",
@@ -908,7 +900,7 @@ export default function Orders() {
                         />
                     </div>
 
-                    <div className="p-4 pt-3">
+                    <div className="p-4 pt-3 bg-[color:var(--panel)]">
                         <div className="grid grid-cols-3 gap-1.5 mb-3">
                             {(["cash", "qrph", "split"] as const).map(
                                 (method) => {
@@ -923,8 +915,8 @@ export default function Orders() {
                                             }}
                                             className={`py-2 px-2 rounded-md text-[13px] font-medium transition-all flex items-center justify-center gap-1.5 ${
                                                 active
-                                                    ? "text-white"
-                                                    : "bg-white border border-[#dde1d7] text-[#5c6258] hover:bg-[#f5f6f2]"
+                                                    ? "text-white shadow-sm"
+                                                    : "bg-[color:var(--app-bg)] border border-[color:var(--border-soft)] text-[color:var(--ink-3)] hover:bg-[color:var(--panel-hover)]"
                                             }`}
                                             style={
                                                 active
@@ -949,24 +941,40 @@ export default function Orders() {
 
                         {paymentMethod === "qrph" ? (
                             <div
-                                className="rounded-md p-3 mb-3"
-                                style={{ backgroundColor: payMeta.accentBg }}
+                                className="rounded-md p-3 mb-3 border border-[color:var(--border-soft)]"
+                                style={{
+                                    backgroundColor: isDark
+                                        ? "rgba(59,110,165,0.1)"
+                                        : payMeta.accentBg,
+                                }}
                             >
                                 <div className="flex items-center gap-2 mb-1">
                                     <QrCode
                                         className="w-3.5 h-3.5"
-                                        style={{ color: payMeta.accentText }}
+                                        style={{
+                                            color: isDark
+                                                ? "#93c5fd"
+                                                : payMeta.accentText,
+                                        }}
                                     />
                                     <span
                                         className="font-semibold text-[13px]"
-                                        style={{ color: payMeta.accentText }}
+                                        style={{
+                                            color: isDark
+                                                ? "#93c5fd"
+                                                : payMeta.accentText,
+                                        }}
                                     >
                                         QRPH payment
                                     </span>
                                 </div>
                                 <p
                                     className="text-xs font-['IBM_Plex_Mono']"
-                                    style={{ color: payMeta.accentText }}
+                                    style={{
+                                        color: isDark
+                                            ? "#93c5fd"
+                                            : payMeta.accentText,
+                                    }}
                                 >
                                     A QR for {formatCurrency(grandTotal)} will
                                     be generated.
@@ -974,22 +982,28 @@ export default function Orders() {
                             </div>
                         ) : (
                             <div
-                                className="rounded-md p-3 mb-3"
+                                className="rounded-md p-3 mb-3 border border-[color:var(--border-soft)]"
                                 style={{
-                                    backgroundColor: PAYMENT_META.cash.accentBg,
+                                    backgroundColor: isDark
+                                        ? "rgba(62,207,142,0.1)"
+                                        : PAYMENT_META.cash.accentBg,
                                 }}
                             >
                                 <div className="flex items-center gap-2 mb-2">
                                     <Wallet
                                         className="w-3.5 h-3.5"
                                         style={{
-                                            color: PAYMENT_META.cash.accentText,
+                                            color: isDark
+                                                ? "#4ade9d"
+                                                : PAYMENT_META.cash.accentText,
                                         }}
                                     />
                                     <span
                                         className="font-semibold text-[13px]"
                                         style={{
-                                            color: PAYMENT_META.cash.accentText,
+                                            color: isDark
+                                                ? "#4ade9d"
+                                                : PAYMENT_META.cash.accentText,
                                         }}
                                     >
                                         Cash amount
@@ -1002,13 +1016,13 @@ export default function Orders() {
                                     value={cashAmount}
                                     onChange={handleCashChange}
                                     onWheel={(e) => e.currentTarget.blur()}
-                                    className="w-full px-3 py-2 border border-[#c7ded3] rounded-md focus:ring-1 outline-none bg-white text-sm [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                                    className="w-full px-3 py-2 border border-[color:var(--border-strong)] rounded-md focus:ring-1 focus:ring-[#3ECF8E] focus:border-[#3ECF8E] outline-none bg-[color:var(--panel)] text-[color:var(--ink)] placeholder:text-[color:var(--ink-4)] text-sm [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                                 />
 
                                 {paymentMethod === "cash" &&
                                     cashNum >= grandTotal &&
                                     grandTotal > 0 && (
-                                        <p className="text-xs text-[#1f7a5c] mt-2 font-['IBM_Plex_Mono']">
+                                        <p className="text-xs text-[color:var(--brand-text)] mt-2 font-['IBM_Plex_Mono']">
                                             Change{" "}
                                             {formatCurrency(
                                                 cashNum - grandTotal,
@@ -1018,7 +1032,7 @@ export default function Orders() {
                                 {paymentMethod === "cash" &&
                                     cashNum > 0 &&
                                     cashNum < grandTotal && (
-                                        <p className="text-xs text-[#a1402f] mt-2 font-['IBM_Plex_Mono']">
+                                        <p className="text-xs text-[color:var(--danger-ink)] mt-2 font-['IBM_Plex_Mono']">
                                             Need{" "}
                                             {formatCurrency(
                                                 grandTotal - cashNum,
@@ -1029,7 +1043,7 @@ export default function Orders() {
                                 {paymentMethod === "split" &&
                                     cashNum > 0 &&
                                     cashNum < grandTotal && (
-                                        <p className="text-xs text-[#2a4f78] mt-2 font-['IBM_Plex_Mono']">
+                                        <p className="text-xs text-[color:var(--ink-3)] mt-2 font-['IBM_Plex_Mono']">
                                             QR portion{" "}
                                             {formatCurrency(qrAmount)}
                                         </p>
@@ -1037,7 +1051,7 @@ export default function Orders() {
                                 {paymentMethod === "split" &&
                                     cashNum >= grandTotal &&
                                     grandTotal > 0 && (
-                                        <p className="text-xs text-[#a1402f] mt-2 font-['IBM_Plex_Mono']">
+                                        <p className="text-xs text-[color:var(--danger-ink)] mt-2 font-['IBM_Plex_Mono']">
                                             Cash covers the total — use the Cash
                                             method instead
                                         </p>
@@ -1050,8 +1064,8 @@ export default function Orders() {
                             disabled={isPayButtonDisabled()}
                             className={`w-full py-3 rounded-lg font-semibold transition-all flex items-center justify-center gap-2 text-sm ${
                                 isPayButtonDisabled()
-                                    ? "bg-[#e4e7dd] cursor-not-allowed text-[#a8ad9f]"
-                                    : "text-white active:scale-[0.98]"
+                                    ? "bg-[color:var(--app-bg)] border border-[color:var(--border-soft)] cursor-not-allowed text-[color:var(--ink-4)]"
+                                    : "text-white active:scale-[0.98] shadow-sm"
                             }`}
                             style={
                                 !isPayButtonDisabled()
@@ -1075,42 +1089,44 @@ export default function Orders() {
 
             {/* QR MODAL */}
             {qr && (
-                <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center">
-                    <div className="bg-white rounded-lg p-6 w-[360px] text-center">
-                        <h3 className="font-['Space_Grotesk'] font-semibold text-lg text-[#1c2420]">
+                <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center backdrop-blur-sm">
+                    <div className="bg-[color:var(--panel)] rounded-lg p-6 w-[360px] text-center border border-[color:var(--border-strong)] shadow-2xl">
+                        <h3 className="font-['Space_Grotesk'] font-semibold text-lg text-[color:var(--ink)]">
                             Scan to pay
                         </h3>
-                        <p className="font-['IBM_Plex_Mono'] text-2xl font-semibold my-2">
+                        <p className="font-['IBM_Plex_Mono'] text-2xl font-semibold my-2 text-[color:var(--ink)]">
                             {formatCurrency(qr.amount)}
                         </p>
                         {qr.cash > 0 && (
-                            <p className="text-xs text-[#8a8f83] mb-2">
+                            <p className="text-xs text-[color:var(--ink-4)] mb-2">
                                 + {formatCurrency(qr.cash)} cash to collect
                             </p>
                         )}
-                        <img
-                            src={qr.imageUrl}
-                            alt="QRPH"
-                            className="mx-auto w-64 h-64 object-contain"
-                        />
-                        <p className="text-xs text-[#8a8f83] mt-2 flex items-center justify-center gap-1.5">
-                            <Loader2 className="w-3 h-3 animate-spin" /> Waiting
-                            for payment...
+                        <div className="bg-white p-2 rounded-lg inline-block">
+                            <img
+                                src={qr.imageUrl}
+                                alt="QRPH"
+                                className="mx-auto w-64 h-64 object-contain"
+                            />
+                        </div>
+                        <p className="text-xs text-[color:var(--ink-3)] mt-4 flex items-center justify-center gap-1.5">
+                            <Loader2 className="w-3 h-3 animate-spin text-[color:var(--brand-text)]" />{" "}
+                            Waiting for payment...
                         </p>
                         {qr.testUrl && (
                             <a
                                 href={qr.testUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="mt-3 flex w-full items-center justify-center gap-1.5 py-2.5 rounded-md bg-[#fbf1de] border border-[#e8d3a3] text-sm font-medium text-[#8a5a0f] hover:bg-[#f7e8c6]"
+                                className="mt-3 flex w-full items-center justify-center gap-1.5 py-2.5 rounded-md bg-[color:var(--warn-bg)] border border-[color:var(--warn-border)] text-sm font-medium text-[color:var(--warn-ink)] hover:bg-[color:var(--warn-hover)] transition-colors"
                             >
-                                <QrCode className="w-4 h-4" />
-                                Test payment (PayMongo sandbox)
+                                <QrCode className="w-4 h-4" /> Test payment
+                                (PayMongo sandbox)
                             </a>
                         )}
                         <button
                             onClick={() => cancelQr()}
-                            className="mt-4 w-full py-2.5 rounded-md border border-[#dde1d7] text-sm text-[#5c6258] hover:bg-[#f5f6f2]"
+                            className="mt-4 w-full py-2.5 rounded-md border border-[color:var(--border-strong)] text-sm text-[color:var(--ink-2)] hover:bg-[color:var(--panel-hover)] transition-colors"
                         >
                             Cancel
                         </button>

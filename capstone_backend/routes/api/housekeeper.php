@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 
+use App\Http\Controllers\CleaningLogController;
 use App\Http\Controllers\HousekeeperController;
 use App\Http\Controllers\RoomIncidentController;
 
@@ -17,6 +18,12 @@ Route::get('/incidents/guest-history', [
     'guestHistory'
 ]);
 
+// Unsettled damage ng LOGGED-IN guest lang (gamit sa Guest booking page)
+Route::get('/incidents/my-unsettled', [
+    RoomIncidentController::class,
+    'myUnsettled'
+]);
+
 // Mark as settled (nabayaran na)
 Route::put('/incidents/{id}/settle', [
     RoomIncidentController::class,
@@ -29,10 +36,34 @@ Route::put('/incidents/{id}/cost', [
     'setCost'
 ]);
 
+// Generate QR Ph para sa damage fee
+Route::post('/incidents/{id}/pay-qr', [
+    RoomIncidentController::class,
+    'payQr'
+]);
+
+// Read-only: nabayaran na ba ang damage fee (para sa polling)
+Route::get('/incidents/{id}/payment-status', [
+    RoomIncidentController::class,
+    'paymentStatus'
+]);
+
 // Notify guest by email (+ optional fee / message / resend)
 Route::post('/incidents/{id}/notify-guest', [
     RoomIncidentController::class,
     'notifyGuest'
+]);
+
+/*
+|--------------------------------------------------------------------------
+| STAFF / ADMIN: ALL CLEANING LOGS
+|--------------------------------------------------------------------------
+| Params: housekeeper_id, room_id, per_page
+*/
+
+Route::get('/cleaning-logs', [
+    CleaningLogController::class,
+    'index'
 ]);
 
 Route::prefix('housekeeper')->group(function () {
@@ -58,8 +89,9 @@ Route::prefix('housekeeper')->group(function () {
         'complete'
     ]);
 
+    // CLEANING HISTORY (galing na sa cleaning_logs)
     Route::get('/history', [
-        HousekeeperController::class,
+        CleaningLogController::class,
         'history'
     ]);
 

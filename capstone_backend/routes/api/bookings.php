@@ -36,6 +36,7 @@ Route::prefix('bookings')->group(function () {
 Route::prefix('booked-rooms')->group(function () {
     Route::get('/history', [BookedRoomController::class, 'history']);
     Route::get('/trash', [BookedRoomController::class, 'trash']);
+    Route::get('/{id}/check-in-precheck', [BookedRoomController::class, 'checkInPrecheck']);
 
     Route::middleware('shift.open')->group(function () {
         Route::post('/{id}/restore', [BookedRoomController::class, 'restore']);

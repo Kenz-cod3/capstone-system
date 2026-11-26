@@ -74,6 +74,7 @@ import GuestProfile from "./pages/guest/GuestProfile";
 import GuestReserve from "./pages/guest/GuestReserve";
 import GuestConfirmReservation from "./pages/guest/GuestConfirmReservation";
 import GuestPayment from "./pages/guest/GuestPayment";
+import GuestDamageFees from "./pages/guest/GuestDamageFees";
 
 // AUTH
 import Login from "./pages/auth/Login";
@@ -264,6 +265,11 @@ export default function App() {
                                 path="/reservation-monitor"
                                 element={<ReservationMonitor />}
                             />
+                            <Route path="/messages" element={<Message />} />
+                            <Route
+                                path="/messages/:userId"
+                                element={<ChatPage />}
+                            />
                             <Route
                                 path="/booking-management"
                                 element={<BookingStaff />}
@@ -320,6 +326,10 @@ export default function App() {
                             <Route path="/orders" element={<Orders />} />
                             <Route path="/menu" element={<Menu />} />
                             <Route path="/product" element={<Product />} />
+                            <Route
+                                path="/remittance"
+                                element={<Remittance />}
+                            />
 
                             {/* DEFAULT */}
                             <Route
@@ -363,6 +373,10 @@ export default function App() {
                             <Route
                                 path="/guest/rooms/:id/payment"
                                 element={<GuestPayment />}
+                            />
+                            <Route
+                                path="/guest/damage-fees"
+                                element={<GuestDamageFees />}
                             />
 
                             {/* DEFAULT — scoped to /guest/* only so it doesn't compete

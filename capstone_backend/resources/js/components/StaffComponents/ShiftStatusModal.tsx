@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import api from "@/services/api";
+import { setShiftModalOpen } from "./ShiftContext";
 
 interface Shift {
     id: number;
@@ -15,6 +17,7 @@ interface PreviousShift {
     staff_name: string;
     closed_at: string;
     closed_cash: number;
+    next_starting_cash?: number;
 }
 
 interface ActiveShift {
@@ -48,6 +51,8 @@ export default function ShiftStatusModal({
     onLogout,
     onShiftChange,
 }: ShiftStatusModalProps) {
+    const queryClient = useQueryClient();
+
     const [shift, setShift] = useState<Shift | null>(null);
     const [previousShift, setPreviousShift] = useState<PreviousShift | null>(
         null,
@@ -84,9 +89,12 @@ export default function ShiftStatusModal({
     };
 
     useEffect(() => {
+        setShiftModalOpen(open);
         if (open) {
             fetchShift();
         }
+        // Kapag nag-unmount ang modal o nagbago ang `open`, ibalik sa false
+        return () => setShiftModalOpen(false);
     }, [open]);
 
     // Open shift
@@ -95,7 +103,11 @@ export default function ShiftStatusModal({
             setProcessing(true);
 
             const response = await api.post("/shift/open", {
-                starting_cash: Number(previousShift?.closed_cash ?? 0),
+                starting_cash: Number(
+                    previousShift?.next_starting_cash ??
+                        previousShift?.closed_cash ??
+                        0,
+                ),
             });
 
             const newShift: Shift = response.data.data;
@@ -105,6 +117,11 @@ export default function ShiftStatusModal({
             setShift(newShift);
 
             onShiftChange?.(newShift);
+
+            // Refetch agad ang dashboard habang naka-show pa ang
+            // "Shift is Open" modal. Walang await para hindi maantala ang modal.
+            queryClient.refetchQueries({ queryKey: ["dashboard-stats"] });
+            queryClient.refetchQueries({ queryKey: ["rooms-status-grid"] });
         } catch (error) {
             const apiError = error as ApiError;
 
@@ -365,6 +382,25 @@ export default function ShiftStatusModal({
                                             ₱
                                             {Number(
                                                 previousShift.closed_cash || 0,
+                                            ).toLocaleString(undefined, {
+                                                minimumFractionDigits: 2,
+                                                maximumFractionDigits: 2,
+                                            })}
+                                        </span>
+                                    </div>
+
+                                    {/* Starting cash of your new shift */}
+                                    <div className="flex justify-between gap-4 border-t pt-3">
+                                        <span className="text-sm text-gray-500">
+                                            Your Starting Cash
+                                        </span>
+
+                                        <span className="text-sm font-bold text-emerald-600">
+                                            ₱
+                                            {Number(
+                                                previousShift.next_starting_cash ??
+                                                    previousShift.closed_cash ??
+                                                    0,
                                             ).toLocaleString(undefined, {
                                                 minimumFractionDigits: 2,
                                                 maximumFractionDigits: 2,

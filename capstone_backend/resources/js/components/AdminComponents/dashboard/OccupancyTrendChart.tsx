@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import api from "@/services/api";
 import { Button } from "@/components/ui/button";
 import {
@@ -7,6 +7,7 @@ import {
     ChevronLeft,
     ChevronRight,
     X,
+    ArrowLeft,
 } from "lucide-react";
 import { Calendar } from "@/components/ui/calendar";
 import {
@@ -39,6 +40,140 @@ type TimeRange =
     | "thismonth"
     | "thisyear"
     | "custom";
+
+// How the custom range is picked
+type Granularity = "day" | "month" | "year";
+
+type CustomRangeValue = {
+    from: Date | null;
+    to: Date | null;
+    granularity?: Granularity;
+};
+
+const MONTH_LABELS = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+];
+
+// Earliest year selectable in the Year picker
+const MIN_YEAR = 2019;
+
+// ----- SHARED MODAL FRAME ----->
+const ModalFrame = ({
+    title,
+    subtitle,
+    onClose,
+    onBack,
+    children,
+    footer,
+    maxWidth = "max-w-md",
+}: {
+    title: string;
+    subtitle?: React.ReactNode;
+    onClose: () => void;
+    onBack?: () => void;
+    children: React.ReactNode;
+    footer?: React.ReactNode;
+    maxWidth?: string;
+}) => (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+        <div
+            className={`bg-white rounded-xl border border-gray-200 shadow-lg w-full ${maxWidth} overflow-hidden`}
+        >
+            <div className="flex items-start justify-between px-5 pt-5 pb-3">
+                <div className="flex items-start gap-2">
+                    {onBack && (
+                        <button
+                            onClick={onBack}
+                            className="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors"
+                            title="Back"
+                        >
+                            <ArrowLeft className="h-4 w-4" />
+                        </button>
+                    )}
+                    <div>
+                        <p className="text-sm font-medium text-gray-900">
+                            {title}
+                        </p>
+                        {subtitle && (
+                            <div className="text-xs mt-0.5">{subtitle}</div>
+                        )}
+                    </div>
+                </div>
+                <button
+                    onClick={onClose}
+                    className="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors"
+                >
+                    <X className="h-4 w-4" />
+                </button>
+            </div>
+            {children}
+            {footer}
+        </div>
+    </div>
+);
+
+// ----- STEP 1: CHOOSE DAY / MONTH / YEAR ----->
+const GranularityChooser = ({
+    onChoose,
+    onClose,
+}: {
+    onChoose: (g: Granularity) => void;
+    onClose: () => void;
+}) => {
+    const options: { value: Granularity; label: string; desc: string }[] = [
+        {
+            value: "day",
+            label: "Day",
+            desc: "Pick an exact start and end date",
+        },
+        {
+            value: "month",
+            label: "Month",
+            desc: "Pick a start and end month (shown per day)",
+        },
+        {
+            value: "year",
+            label: "Year",
+            desc: `Pick a start and end year (from ${MIN_YEAR})`,
+        },
+    ];
+
+    return (
+        <ModalFrame
+            title="Custom Range"
+            subtitle={<span className="text-gray-400">View data by…</span>}
+            onClose={onClose}
+        >
+            <div className="px-5 pb-5 pt-2 grid grid-cols-1 gap-2">
+                {options.map((opt) => (
+                    <button
+                        key={opt.value}
+                        onClick={() => onChoose(opt.value)}
+                        className="text-left px-4 py-3 rounded-lg border border-gray-200 hover:border-emerald-300 hover:bg-emerald-50 transition-colors"
+                    >
+                        <p className="text-sm font-semibold text-gray-800">
+                            {opt.label}
+                        </p>
+                        <p className="text-xs text-gray-400 mt-0.5">
+                            {opt.desc}
+                        </p>
+                    </button>
+                ))}
+            </div>
+        </ModalFrame>
+    );
+};
 
 // ----- MONTH CAPTION COMPONENT ----->
 const MonthCaption = ({
@@ -75,14 +210,16 @@ const MonthCaption = ({
     </div>
 );
 
-// ----- CUSTOM DATE RANGE PICKER ----->
-const CustomRangePicker = ({
+// ----- DAY RANGE PICKER ----->
+const RangePicker = ({
     onSelect,
     onClose,
+    onBack,
     initialRange,
 }: {
     onSelect: (from: Date, to: Date) => void;
     onClose: () => void;
+    onBack?: () => void;
     initialRange: { from: Date | null; to: Date | null };
 }) => {
     const [dateRange, setDateRange] = useState<DateRange | undefined>({
@@ -105,6 +242,16 @@ const CustomRangePicker = ({
     const quickSelect = (days: number) => {
         const to = new Date();
         const from = subDays(to, days - 1);
+        setDateRange({ from, to });
+        setLeftMonth(from);
+    };
+
+    const selectCurrentWeek = () => {
+        const now = new Date();
+        const from = new Date(now);
+        from.setDate(now.getDate() - now.getDay());
+        const to = new Date(from);
+        to.setDate(from.getDate() + 6);
         setDateRange({ from, to });
         setLeftMonth(from);
     };
@@ -199,20 +346,31 @@ const CustomRangePicker = ({
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
             <div className="bg-white rounded-xl border border-gray-200 shadow-lg w-full max-w-2xl overflow-hidden">
                 <div className="flex items-start justify-between px-5 pt-5 pb-3">
-                    <div>
-                        <p className="text-sm font-medium text-gray-900">
-                            Select Date Range
-                        </p>
-                        {dateRange?.from && dateRange?.to ? (
-                            <p className="text-xs text-emerald-600 mt-0.5 font-medium">
-                                {format(dateRange.from, "MMM d, yyyy")} –{" "}
-                                {format(dateRange.to, "MMM d, yyyy")}
-                            </p>
-                        ) : (
-                            <p className="text-xs text-gray-400 mt-0.5">
-                                Choose start and end dates
-                            </p>
+                    <div className="flex items-start gap-2">
+                        {onBack && (
+                            <button
+                                onClick={onBack}
+                                className="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors"
+                                title="Back"
+                            >
+                                <ArrowLeft className="h-4 w-4" />
+                            </button>
                         )}
+                        <div>
+                            <p className="text-sm font-medium text-gray-900">
+                                Select Date Range (Day)
+                            </p>
+                            {dateRange?.from && dateRange?.to ? (
+                                <p className="text-xs text-emerald-600 mt-0.5 font-medium">
+                                    {format(dateRange.from, "MMM d, yyyy")} –{" "}
+                                    {format(dateRange.to, "MMM d, yyyy")}
+                                </p>
+                            ) : (
+                                <p className="text-xs text-gray-400 mt-0.5">
+                                    Choose start and end dates
+                                </p>
+                            )}
+                        </div>
                     </div>
                     <button
                         onClick={onClose}
@@ -229,6 +387,7 @@ const CustomRangePicker = ({
                             label: "Last 30 days",
                             action: () => quickSelect(30),
                         },
+                        { label: "This week", action: selectCurrentWeek },
                         { label: "This month", action: selectCurrentMonth },
                         {
                             label: "Last 3 months",
@@ -386,6 +545,198 @@ const CustomRangePicker = ({
     );
 };
 
+// ----- MONTH / YEAR RANGE PICKER ----->
+const PeriodPicker = ({
+    mode,
+    onSelect,
+    onClose,
+    onBack,
+}: {
+    mode: "month" | "year";
+    onSelect: (from: Date, to: Date) => void;
+    onClose: () => void;
+    onBack: () => void;
+}) => {
+    const now = new Date();
+    const currentYear = now.getFullYear();
+    const currentMonthKey = currentYear * 12 + now.getMonth();
+
+    // month mode: which year is shown
+    const [viewYear, setViewYear] = useState(currentYear);
+
+    // month mode key = year*12 + monthIndex, year mode key = the year itself
+    const [start, setStart] = useState<number | null>(null);
+    const [end, setEnd] = useState<number | null>(null);
+
+    const items =
+        mode === "month"
+            ? MONTH_LABELS.map((label, i) => ({
+                  key: viewYear * 12 + i,
+                  label,
+              }))
+            : // Year mode: every year from MIN_YEAR up to the current year
+              Array.from(
+                  { length: Math.max(currentYear - MIN_YEAR + 1, 1) },
+                  (_, i) => ({
+                      key: MIN_YEAR + i,
+                      label: String(MIN_YEAR + i),
+                  }),
+              );
+
+    const maxKey = mode === "month" ? currentMonthKey : currentYear;
+    const effectiveEnd = end ?? start;
+
+    const handleClick = (key: number) => {
+        if (key > maxKey) return;
+
+        // first click, or starting a new selection
+        if (start === null || end !== null) {
+            setStart(key);
+            setEnd(null);
+            return;
+        }
+        // second click
+        if (key < start) {
+            setEnd(start);
+            setStart(key);
+        } else {
+            setEnd(key);
+        }
+    };
+
+    const isInRange = (key: number) =>
+        start !== null &&
+        effectiveEnd !== null &&
+        key >= start &&
+        key <= effectiveEnd;
+
+    const isEdge = (key: number) => key === start || key === effectiveEnd;
+
+    const toDates = (): { from: Date; to: Date } | null => {
+        if (start === null || effectiveEnd === null) return null;
+        if (mode === "month") {
+            return {
+                from: new Date(Math.floor(start / 12), start % 12, 1),
+                to: new Date(
+                    Math.floor(effectiveEnd / 12),
+                    (effectiveEnd % 12) + 1,
+                    0,
+                ),
+            };
+        }
+        return {
+            from: new Date(start, 0, 1),
+            to: new Date(effectiveEnd, 11, 31),
+        };
+    };
+
+    const dates = toDates();
+
+    const summary = dates
+        ? mode === "month"
+            ? `${format(dates.from, "MMM yyyy")} – ${format(dates.to, "MMM yyyy")}`
+            : `${dates.from.getFullYear()} – ${dates.to.getFullYear()}`
+        : null;
+
+    const handleConfirm = () => {
+        if (dates) onSelect(dates.from, dates.to);
+    };
+
+    const canGoNext = viewYear < currentYear;
+
+    return (
+        <ModalFrame
+            title={
+                mode === "month" ? "Select Month Range" : "Select Year Range"
+            }
+            subtitle={
+                summary ? (
+                    <span className="text-emerald-600 font-medium">
+                        {summary}
+                    </span>
+                ) : (
+                    <span className="text-gray-400">
+                        Click a start and an end {mode}
+                    </span>
+                )
+            }
+            onClose={onClose}
+            onBack={onBack}
+            footer={
+                <div className="flex gap-2 px-5 py-4 bg-gray-50 border-t border-gray-100">
+                    <Button
+                        variant="outline"
+                        onClick={onClose}
+                        className="flex-1 h-9 text-sm border-gray-200 text-gray-600 hover:bg-gray-100"
+                    >
+                        Cancel
+                    </Button>
+                    <Button
+                        onClick={handleConfirm}
+                        disabled={!dates}
+                        className="flex-1 h-9 text-sm bg-emerald-500 hover:bg-emerald-600 text-white disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                        Apply Range
+                    </Button>
+                </div>
+            }
+        >
+            <div className="px-5 py-3">
+                {/* Year navigation only for month mode */}
+                {mode === "month" && (
+                    <div className="flex items-center justify-between mb-3">
+                        <button
+                            onClick={() => setViewYear(viewYear - 1)}
+                            className="h-7 w-7 hover:bg-emerald-50 rounded-md flex items-center justify-center border border-gray-200 hover:border-emerald-200 transition-colors"
+                        >
+                            <ChevronLeft className="h-4 w-4 text-gray-500" />
+                        </button>
+                        <span className="text-sm font-medium text-gray-800">
+                            {viewYear}
+                        </span>
+                        <button
+                            onClick={() => setViewYear(viewYear + 1)}
+                            disabled={!canGoNext}
+                            className="h-7 w-7 hover:bg-emerald-50 rounded-md flex items-center justify-center border border-gray-200 hover:border-emerald-200 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                        >
+                            <ChevronRight className="h-4 w-4 text-gray-500" />
+                        </button>
+                    </div>
+                )}
+
+                <div className="grid grid-cols-3 gap-2">
+                    {items.map(({ key, label }) => {
+                        const disabled = key > maxKey;
+                        const inRange = isInRange(key);
+                        const edge = isEdge(key);
+
+                        return (
+                            <button
+                                key={key}
+                                disabled={disabled}
+                                onClick={() => handleClick(key)}
+                                className={[
+                                    "py-2.5 text-sm rounded-lg border transition-colors",
+                                    edge
+                                        ? "bg-emerald-500 text-white border-emerald-500 font-semibold"
+                                        : inRange
+                                          ? "bg-emerald-100 text-emerald-900 border-emerald-200"
+                                          : "bg-white text-gray-700 border-gray-200 hover:bg-emerald-50 hover:border-emerald-300",
+                                    disabled
+                                        ? "opacity-30 cursor-not-allowed hover:bg-white hover:border-gray-200"
+                                        : "",
+                                ].join(" ")}
+                            >
+                                {label}
+                            </button>
+                        );
+                    })}
+                </div>
+            </div>
+        </ModalFrame>
+    );
+};
+
 // ----- DROPDOWN MENU COMPONENT ----->
 const DropdownMenu = ({
     options,
@@ -402,10 +753,10 @@ const DropdownMenu = ({
     return (
         <div className="relative">
             <Button
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 onClick={() => setIsOpen(!isOpen)}
-                className="gap-1 text-gray-500 text-xs hover:text-gray-700"
+                className="gap-1.5 h-8 px-3 rounded-lg border !border-gray-200 bg-white text-gray-600 text-xs shadow-sm hover:bg-gray-50 hover:!border-gray-300 hover:text-gray-800 hover:shadow transition-all"
             >
                 <CalendarIcon className="h-3.5 w-3.5" />
                 {selectedOption?.label}
@@ -458,16 +809,19 @@ export default function OccupancyTrendChart({
     customRange: externalCustomRange,
     onRangeChange,
     onCustomRangeChange,
+    role = "admin",
 }: {
     data: OccupancyTrendItem[];
     yearData?: OccupancyTrendItem[];
     activeRange?: TimeRange;
-    customRange?: { from: Date | null; to: Date | null };
+    customRange?: CustomRangeValue;
     onRangeChange?: (range: TimeRange) => void;
     onCustomRangeChange?: (range: {
         from: Date | null;
         to: Date | null;
+        granularity?: Granularity;
     }) => void;
+    role?: "admin" | "staff";
 }) {
     // Internal state for when component is used standalone
     const [internalActiveRange, setInternalActiveRange] =
@@ -479,21 +833,33 @@ export default function OccupancyTrendChart({
         from: null,
         to: null,
     });
+    // Kept locally so it works even if the parent only stores from/to
+    const [internalGranularity, setInternalGranularity] =
+        useState<Granularity>("day");
+
     const [showCustomPicker, setShowCustomPicker] = useState(false);
-    const chartContainerRef = useRef<HTMLDivElement>(null);
+    // Which picker step is open. null = the Day/Month/Year chooser
+    const [pickerGranularity, setPickerGranularity] =
+        useState<Granularity | null>(null);
     const [rangeData, setRangeData] = useState<OccupancyTrendItem[]>([]);
 
-    // Use external state if provided, otherwise use internal state
-    const activeRange =
-        externalActiveRange !== undefined
-            ? externalActiveRange
-            : internalActiveRange;
+    // Staff are always locked to the last 7 days (weekly view only).
+    // Admin uses external state if provided, otherwise internal state.
+    const activeRange: TimeRange =
+        role === "staff"
+            ? "last7days"
+            : externalActiveRange !== undefined
+              ? externalActiveRange
+              : internalActiveRange;
     const customRange =
         externalCustomRange !== undefined
             ? externalCustomRange
             : internalCustomRange;
+    const customGranularity: Granularity =
+        externalCustomRange?.granularity ?? internalGranularity;
 
     const setActiveRange = (range: TimeRange) => {
+        if (role === "staff") return;
         if (onRangeChange) {
             onRangeChange(range);
         } else {
@@ -501,17 +867,23 @@ export default function OccupancyTrendChart({
         }
     };
 
-    const setCustomRange = (range: { from: Date | null; to: Date | null }) => {
+    const setCustomRange = (range: {
+        from: Date | null;
+        to: Date | null;
+        granularity: Granularity;
+    }) => {
+        setInternalGranularity(range.granularity);
         if (onCustomRangeChange) {
             onCustomRangeChange(range);
         } else {
-            setInternalCustomRange(range);
+            setInternalCustomRange({ from: range.from, to: range.to });
         }
     };
 
     const currentYear = new Date().getFullYear();
 
     // Fetch daily occupancy from the server for the custom range
+    // (year ranges are fetched daily too, then averaged per month on the frontend)
     useEffect(() => {
         if (activeRange !== "custom" || !customRange.from || !customRange.to) {
             return;
@@ -541,8 +913,8 @@ export default function OccupancyTrendChart({
     const rangeOptions = [
         {
             value: "last7days" as const,
-            label: "Last 7 Days",
-            subtext: "daily trend",
+            label: "Daily Trend",
+            subtext: "last 7 days",
         },
         {
             value: "last30days" as const,
@@ -562,7 +934,7 @@ export default function OccupancyTrendChart({
         {
             value: "custom" as const,
             label: "Custom Range",
-            subtext: "select dates",
+            subtext: "day, month or year",
         },
     ];
 
@@ -601,6 +973,11 @@ export default function OccupancyTrendChart({
     const toDateKey = (date: Date): string => {
         return format(date, "yyyy-MM-dd");
     };
+
+    // Year range is shown per month
+    const isCustomYearView =
+        activeRange === "custom" && customGranularity === "year";
+    const isMonthlyView = activeRange === "thisyear" || isCustomYearView;
 
     // Filter occupancy data based on selected range
     const displayData: ChartDataItem[] = useMemo(() => {
@@ -734,45 +1111,133 @@ export default function OccupancyTrendChart({
                 return monthlyData;
             }
 
-            case "custom":
-                if (customRange.from && customRange.to) {
-                    const result: ChartDataItem[] = [];
-                    let currentDate = new Date(customRange.from);
-                    const endDate = new Date(customRange.to);
+            case "custom": {
+                if (!customRange.from || !customRange.to) return [];
 
-                    while (currentDate <= endDate) {
-                        const dateKey = toDateKey(currentDate);
-                        const occupancy = dataMap.get(dateKey) ?? 0;
+                const spansYears =
+                    customRange.from.getFullYear() !==
+                    customRange.to.getFullYear();
 
-                        result.push({
-                            day: format(currentDate, "MMM d"),
-                            occupancy: occupancy,
-                            fullDate: dateKey,
+                // YEAR: one point per month (average occupancy of that month).
+                // Capped at today so future months don't show as empty zeros.
+                if (customGranularity === "year") {
+                    const cappedTo =
+                        customRange.to > today ? today : customRange.to;
+                    const fromKey = toDateKey(customRange.from);
+                    const toKey = toDateKey(cappedTo);
+
+                    const buckets = new Map<
+                        string,
+                        { date: Date; total: number; count: number }
+                    >();
+
+                    // Seed every month in the range so no gaps appear
+                    const cursor = new Date(
+                        customRange.from.getFullYear(),
+                        customRange.from.getMonth(),
+                        1,
+                    );
+                    while (cursor <= cappedTo) {
+                        buckets.set(toDateKey(cursor).slice(0, 7), {
+                            date: new Date(cursor),
+                            total: 0,
+                            count: 0,
                         });
-
-                        currentDate.setDate(currentDate.getDate() + 1);
+                        cursor.setMonth(cursor.getMonth() + 1);
                     }
-                    return result;
+
+                    dataMap.forEach((occupancy, dateKey) => {
+                        if (dateKey < fromKey || dateKey > toKey) return;
+                        const bucket = buckets.get(dateKey.slice(0, 7));
+                        if (!bucket) return;
+                        bucket.total += occupancy;
+                        bucket.count += 1;
+                    });
+
+                    return Array.from(buckets.values()).map((b) => ({
+                        day: format(b.date, spansYears ? "MMM yyyy" : "MMM"),
+                        occupancy:
+                            b.count > 0 ? Math.round(b.total / b.count) : 0,
+                        fullDate: toDateKey(b.date),
+                    }));
                 }
-                return [];
+
+                // DAY and MONTH: one point per day
+                const result: ChartDataItem[] = [];
+                const currentDate = new Date(customRange.from);
+                const endDate = new Date(customRange.to);
+
+                while (currentDate <= endDate) {
+                    const dateKey = toDateKey(currentDate);
+                    const occupancy = dataMap.get(dateKey) ?? 0;
+
+                    result.push({
+                        day: format(
+                            currentDate,
+                            spansYears ? "MMM d, yyyy" : "MMM d",
+                        ),
+                        occupancy: occupancy,
+                        fullDate: dateKey,
+                    });
+
+                    currentDate.setDate(currentDate.getDate() + 1);
+                }
+                return result;
+            }
 
             default:
                 return [];
         }
-    }, [activeRange, data, yearData, customRange, rangeData]);
+    }, [
+        activeRange,
+        data,
+        yearData,
+        customRange.from,
+        customRange.to,
+        customGranularity,
+        rangeData,
+    ]);
 
     const handleRangeChange = (range: TimeRange) => {
+        // Staff can't change the range
+        if (role === "staff") return;
+
         setActiveRange(range);
         if (range === "custom") {
+            // Always start at the Day / Month / Year chooser
+            setPickerGranularity(null);
             setShowCustomPicker(true);
         } else {
             setShowCustomPicker(false);
+            setPickerGranularity(null);
         }
     };
 
-    const handleCustomDateSelect = (from: Date, to: Date) => {
-        setCustomRange({ from, to });
+    const handleCustomDateSelect = (
+        from: Date,
+        to: Date,
+        granularity: Granularity,
+    ) => {
+        // Month ranges are shown per day, so don't go past today
+        // (avoids a long tail of empty future days)
+        const today = new Date();
+        today.setHours(23, 59, 59, 999);
+        const finalTo = granularity === "month" && to > today ? today : to;
+
+        setCustomRange({ from, to: finalTo, granularity });
         setShowCustomPicker(false);
+        setPickerGranularity(null);
+    };
+
+    const handleCloseCalendar = () => {
+        setShowCustomPicker(false);
+        setPickerGranularity(null);
+        // if nothing was applied yet, go back to the default view
+        if (!customRange.from || !customRange.to) {
+            setActiveRange("last7days");
+        } else {
+            setActiveRange("custom");
+        }
     };
 
     // SAFETY: ensure no negative values (but allow values up to 100 naturally)
@@ -781,74 +1246,10 @@ export default function OccupancyTrendChart({
         occupancy: Math.max(0, item.occupancy || 0), // No upper cap, just prevent negatives
     }));
 
-    // Calculate dynamic width based on data length
-    const getChartWidth = () => {
-        const dataLength = safeData.length;
-
-        if (activeRange === "custom" && dataLength > 15) {
-            return `${Math.max(800, dataLength * 55)}px`;
-        }
-
-        if (activeRange === "last30days" && dataLength > 15) {
-            return `${Math.max(800, dataLength * 50)}px`;
-        }
-
-        if (activeRange === "thismonth" && dataLength > 20) {
-            return `${Math.max(800, dataLength * 45)}px`;
-        }
-
-        return "100%";
-    };
-
-    // Get X axis props based on data length
-    const getXAxisProps = () => {
-        const dataLength = safeData.length;
-
-        if (activeRange === "custom" && dataLength > 15) {
-            return {
-                interval: Math.floor(dataLength / 10),
-                angle: -45,
-                height: 80,
-                fontSize: 10,
-            };
-        }
-
-        if (activeRange === "last30days" && dataLength > 15) {
-            return {
-                interval: Math.floor(dataLength / 8),
-                angle: -40,
-                height: 70,
-                fontSize: 10,
-            };
-        }
-
-        if (activeRange === "thismonth" && dataLength > 20) {
-            return {
-                interval: Math.floor(dataLength / 10),
-                angle: -35,
-                height: 65,
-                fontSize: 10,
-            };
-        }
-
-        if (activeRange === "thisyear") {
-            return {
-                interval: 0,
-                angle: 0,
-                height: 40,
-                fontSize: 11,
-            };
-        }
-
-        return {
-            interval: 0,
-            angle: -35,
-            height: 60,
-            fontSize: 11,
-        };
-    };
-
-    const xAxisProps = getXAxisProps();
+    // Chart always fits the card (no horizontal scroll).
+    // Recharts skips labels that would overlap (minTickGap), like shadcn charts.
+    // Dots are hidden when there are many points so the area stays clean.
+    const showDots = safeData.length <= 31;
 
     if (!data || data.length === 0) {
         return (
@@ -862,7 +1263,7 @@ export default function OccupancyTrendChart({
     const getRangeSubtext = () => {
         switch (activeRange) {
             case "last7days":
-                return "Last 7 days trend";
+                return "Daily trend · last 7 days";
             case "last30days":
                 return "Last 30 days trend";
             case "thismonth":
@@ -871,6 +1272,12 @@ export default function OccupancyTrendChart({
                 return `Year to date (${currentYear})`;
             case "custom":
                 if (customRange.from && customRange.to) {
+                    if (customGranularity === "month") {
+                        return `${format(customRange.from, "MMM yyyy")} - ${format(customRange.to, "MMM yyyy")}`;
+                    }
+                    if (customGranularity === "year") {
+                        return `${customRange.from.getFullYear()} - ${customRange.to.getFullYear()}`;
+                    }
                     return `${format(customRange.from, "MMM d, yyyy")} - ${format(customRange.to, "MMM d, yyyy")}`;
                 }
                 return "Custom date range";
@@ -899,7 +1306,7 @@ export default function OccupancyTrendChart({
 
     return (
         <div className="bg-white rounded-2xl p-5 text-gray-800 shadow-sm border border-gray-200 flex flex-col h-full">
-            {/* HEADER WITH DROPDOWN */}
+            {/* HEADER WITH DROPDOWN (admin) / STATIC LABEL (staff) */}
             <div className="flex justify-between items-start mb-3">
                 <div>
                     <h2 className="text-lg font-semibold">Occupancy Trend</h2>
@@ -907,11 +1314,15 @@ export default function OccupancyTrendChart({
                         {getRangeSubtext()}
                     </p>
                 </div>
-                <DropdownMenu
-                    options={rangeOptions}
-                    value={activeRange}
-                    onChange={handleRangeChange}
-                />
+                {role === "admin" ? (
+                    <DropdownMenu
+                        options={rangeOptions}
+                        value={activeRange}
+                        onChange={handleRangeChange}
+                    />
+                ) : (
+                    <span className="text-xs text-gray-400">Daily Trend</span>
+                )}
             </div>
 
             {/* AVERAGE OCCUPANCY METRIC */}
@@ -927,168 +1338,193 @@ export default function OccupancyTrendChart({
                             </p>
                         </div>
                         <div className="text-right">
-                            <p className="text-xs text-gray-500">Total Days</p>
+                            <p className="text-xs text-gray-500">
+                                {isMonthlyView ? "Total Months" : "Total Days"}
+                            </p>
                             <p className="text-sm font-medium text-gray-700">
-                                {safeData.length} days
+                                {safeData.length}{" "}
+                                {isMonthlyView ? "months" : "days"}
                             </p>
                         </div>
                     </div>
                 </div>
             )}
 
-            {/* CUSTOM RANGE PICKER */}
-            {showCustomPicker && (
-                <CustomRangePicker
-                    onSelect={handleCustomDateSelect}
-                    onClose={() => {
-                        setShowCustomPicker(false);
-                        setActiveRange("last7days");
-                    }}
-                    initialRange={customRange}
-                />
+            {/* Step 1 chooser -> Step 2 picker (admin only) */}
+            {role === "admin" && showCustomPicker && (
+                <>
+                    {pickerGranularity === null && (
+                        <GranularityChooser
+                            onChoose={setPickerGranularity}
+                            onClose={handleCloseCalendar}
+                        />
+                    )}
+
+                    {pickerGranularity === "day" && (
+                        <RangePicker
+                            onSelect={(from, to) =>
+                                handleCustomDateSelect(from, to, "day")
+                            }
+                            onClose={handleCloseCalendar}
+                            onBack={() => setPickerGranularity(null)}
+                            initialRange={
+                                customGranularity === "day"
+                                    ? {
+                                          from: customRange.from,
+                                          to: customRange.to,
+                                      }
+                                    : { from: null, to: null }
+                            }
+                        />
+                    )}
+
+                    {(pickerGranularity === "month" ||
+                        pickerGranularity === "year") && (
+                        <PeriodPicker
+                            mode={pickerGranularity}
+                            onSelect={(from, to) =>
+                                handleCustomDateSelect(
+                                    from,
+                                    to,
+                                    pickerGranularity,
+                                )
+                            }
+                            onClose={handleCloseCalendar}
+                            onBack={() => setPickerGranularity(null)}
+                        />
+                    )}
+                </>
             )}
 
-            {/* Horizontal scrollable chart container */}
-            <div
-                ref={chartContainerRef}
-                className="w-full overflow-x-auto overflow-y-hidden"
-                style={{
-                    minHeight: "320px",
-                    scrollbarWidth: "thin",
-                    scrollbarColor: "#cbd5e1 #f1f5f9",
-                }}
-            >
-                <div
-                    style={{
-                        width: getChartWidth(),
-                        minWidth: "100%",
-                        height: "300px",
-                    }}
-                >
-                    <ResponsiveContainer width="100%" height="100%">
-                        <AreaChart data={safeData}>
-                            {/* GRADIENT */}
-                            <defs>
-                                <linearGradient
-                                    id="mintGradient"
-                                    x1="0"
-                                    y1="0"
-                                    x2="0"
-                                    y2="1"
-                                >
-                                    <stop
-                                        offset="5%"
-                                        stopColor="#10b981"
-                                        stopOpacity={0.3}
-                                    />
-                                    <stop
-                                        offset="95%"
-                                        stopColor="#10b981"
-                                        stopOpacity={0}
-                                    />
-                                </linearGradient>
-                            </defs>
+            {/* Chart: always fits the card, no scrolling */}
+            <div className="w-full" style={{ height: "320px" }}>
+                <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart
+                        data={safeData}
+                        margin={{ top: 10, right: 12, left: 0, bottom: 0 }}
+                    >
+                        {/* GRADIENT */}
+                        <defs>
+                            <linearGradient
+                                id="mintGradient"
+                                x1="0"
+                                y1="0"
+                                x2="0"
+                                y2="1"
+                            >
+                                <stop
+                                    offset="5%"
+                                    stopColor="#10b981"
+                                    stopOpacity={0.3}
+                                />
+                                <stop
+                                    offset="95%"
+                                    stopColor="#10b981"
+                                    stopOpacity={0}
+                                />
+                            </linearGradient>
+                        </defs>
 
-                            {/* GRID */}
-                            <CartesianGrid
-                                strokeDasharray="3 3"
-                                stroke="#f1f5f9"
-                                vertical={false}
-                            />
+                        {/* GRID */}
+                        <CartesianGrid
+                            strokeDasharray="3 3"
+                            stroke="#f1f5f9"
+                            vertical={false}
+                        />
 
-                            {/* X AXIS */}
-                            <XAxis
-                                dataKey="day"
-                                stroke="#9ca3af"
-                                fontSize={xAxisProps.fontSize}
-                                tickLine={false}
-                                axisLine={false}
-                                interval={xAxisProps.interval}
-                                angle={xAxisProps.angle}
-                                textAnchor={
-                                    xAxisProps.angle === 0 ? "middle" : "end"
-                                }
-                                height={xAxisProps.height}
-                                dy={xAxisProps.angle === 0 ? 10 : 5}
-                            />
+                        {/* X AXIS - slanted, auto-skips overlapping labels */}
+                        <XAxis
+                            dataKey="day"
+                            stroke="#9ca3af"
+                            fontSize={11}
+                            tickLine={false}
+                            axisLine={false}
+                            angle={-35}
+                            textAnchor="end"
+                            height={60}
+                            tickMargin={8}
+                            minTickGap={isMonthlyView ? 8 : 12}
+                            interval="preserveStartEnd"
+                        />
 
-                            {/* Y AXIS - Changed to auto domain for realistic display */}
-                            <YAxis
-                                domain={[0, "auto"]}
-                                tickFormatter={(val) => `${Math.round(val)}%`}
-                                stroke="#9ca3af"
-                                fontSize={11}
-                                tickLine={false}
-                                axisLine={false}
-                            />
+                        {/* Y AXIS - Changed to auto domain for realistic display */}
+                        <YAxis
+                            domain={[0, "auto"]}
+                            tickFormatter={(val) => `${Math.round(val)}%`}
+                            stroke="#9ca3af"
+                            fontSize={11}
+                            tickLine={false}
+                            axisLine={false}
+                            tickMargin={8}
+                        />
 
-                            {/* TOOLTIP */}
-                            <Tooltip
-                                formatter={(value: any) => [
-                                    `${Math.round(value || 0)}%`,
-                                    "Occupancy Rate",
-                                ]}
-                                labelFormatter={(label) => {
-                                    const dataPoint = safeData.find(
-                                        (d) => d.day === label,
-                                    );
-                                    if (dataPoint && dataPoint.fullDate) {
-                                        const date = new Date(
-                                            dataPoint.fullDate,
+                        {/* TOOLTIP */}
+                        <Tooltip
+                            cursor={{
+                                stroke: "#cbd5e1",
+                                strokeWidth: 1,
+                                strokeDasharray: "3 3",
+                            }}
+                            formatter={(value: any) => [
+                                `${Math.round(value || 0)}%`,
+                                isMonthlyView
+                                    ? "Avg Occupancy Rate"
+                                    : "Occupancy Rate",
+                            ]}
+                            labelFormatter={(label) => {
+                                const dataPoint = safeData.find(
+                                    (d) => d.day === label,
+                                );
+                                if (dataPoint && dataPoint.fullDate) {
+                                    const date = new Date(dataPoint.fullDate);
+                                    if (!isNaN(date.getTime())) {
+                                        return format(
+                                            date,
+                                            isMonthlyView
+                                                ? "MMMM yyyy"
+                                                : "MMMM d, yyyy",
                                         );
-                                        if (!isNaN(date.getTime())) {
-                                            return format(date, "MMMM d, yyyy");
-                                        }
                                     }
-                                    return label;
-                                }}
-                                contentStyle={{
-                                    backgroundColor: "#ffffff",
-                                    border: "1px solid #e5e7eb",
-                                    borderRadius: "6px",
-                                    fontSize: "12px",
-                                    padding: "8px 12px",
-                                }}
-                                labelStyle={{
-                                    color: "#374151",
-                                    fontWeight: 600,
-                                }}
-                            />
+                                }
+                                return label;
+                            }}
+                            contentStyle={{
+                                backgroundColor: "#ffffff",
+                                border: "1px solid #e5e7eb",
+                                borderRadius: "8px",
+                                fontSize: "12px",
+                                padding: "8px 12px",
+                                boxShadow: "0 4px 12px rgba(0,0,0,0.08)",
+                            }}
+                            labelStyle={{
+                                color: "#374151",
+                                fontWeight: 600,
+                            }}
+                        />
 
-                            {/* AREA */}
-                            <Area
-                                type="monotone"
-                                dataKey="occupancy"
-                                stroke="#10b981"
-                                strokeWidth={2}
-                                fill="url(#mintGradient)"
-                                dot={{ r: 3, fill: "#10b981", strokeWidth: 0 }}
-                                activeDot={{
-                                    r: 6,
-                                    fill: "#10b981",
-                                    stroke: "#fff",
-                                    strokeWidth: 2,
-                                }}
-                                connectNulls={true}
-                            />
-                        </AreaChart>
-                    </ResponsiveContainer>
-                </div>
+                        {/* AREA */}
+                        <Area
+                            type="monotone"
+                            dataKey="occupancy"
+                            stroke="#10b981"
+                            strokeWidth={2}
+                            fill="url(#mintGradient)"
+                            dot={
+                                showDots
+                                    ? { r: 3, fill: "#10b981", strokeWidth: 0 }
+                                    : false
+                            }
+                            activeDot={{
+                                r: 6,
+                                fill: "#fff",
+                                stroke: "#10b981",
+                                strokeWidth: 2,
+                            }}
+                            connectNulls={true}
+                        />
+                    </AreaChart>
+                </ResponsiveContainer>
             </div>
-
-            {/* Horizontal scroll indicator for large ranges */}
-            {(activeRange === "custom" && safeData.length > 15) ||
-            (activeRange === "last30days" && safeData.length > 20) ||
-            (activeRange === "thismonth" && safeData.length > 25) ? (
-                <div className="text-center mt-3">
-                    <p className="text-xs text-gray-400">
-                        ← Scroll horizontally to see more data →
-                        <span className="inline-block ml-2 text-emerald-500">
-                            ({safeData.length} days)
-                        </span>
-                    </p>
-                </div>
-            ) : null}
         </div>
     );
 }

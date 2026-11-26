@@ -1,9 +1,6 @@
 /**
  * Menu Management — "Ticket Rail" design (matches Order Management)
- *
- * Fonts used (add to your index.html <head>, or a global stylesheet):
- *   <link rel="preconnect" href="https://fonts.googleapis.com">
- *   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+ * Fully theme-aware using CSS variables from index.css.
  */
 
 import React, { useEffect, useMemo, useState } from "react";
@@ -23,6 +20,9 @@ import {
     RefreshCcw,
 } from "lucide-react";
 import { toast } from "sonner";
+
+// 👇 IMPORT YOUR PAGE LOADER HERE (adjust the path if needed)
+import PageLoader from "@/components/PageLoader";
 
 // ---------------------------------------------------------------------------
 // Design tokens — same "Ticket Rail" palette as Order management
@@ -45,6 +45,15 @@ export default function Menu() {
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState("");
     const [selectedCategory, setSelectedCategory] = useState("All");
+    const [isDark, setIsDark] = useState(() => document.documentElement.classList.contains("dark"));
+
+    useEffect(() => {
+        const observer = new MutationObserver(() => {
+            setIsDark(document.documentElement.classList.contains("dark"));
+        });
+        observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+        return () => observer.disconnect();
+    }, []);
 
     useEffect(() => {
         fetchItems();
@@ -53,10 +62,7 @@ export default function Menu() {
     const fetchItems = async () => {
         try {
             setLoading(true);
-            // Fetch ALL items so 0-stock items still show up.
             const res = await api.get("/menu-items");
-            // Hide only items the admin manually deactivated (and still have stock).
-            // 0-stock items always stay visible.
             const visible = (res.data as any[]).filter(
                 (i) => Boolean(i.is_active) || Number(i.stock_quantity) <= 0,
             );
@@ -80,7 +86,6 @@ export default function Menu() {
             const matchesCategory = selectedCategory === "All" || item.category === selectedCategory;
             return matchesSearch && matchesCategory;
         })
-        // In-stock first, out-of-stock last
         .sort((a, b) => {
             const aOut = Number(a.stock_quantity) <= 0 ? 1 : 0;
             const bOut = Number(b.stock_quantity) <= 0 ? 1 : 0;
@@ -102,12 +107,27 @@ export default function Menu() {
 
     const getStockStatus = (item: any) => {
         if (item.stock_quantity <= 0) {
-            return { label: "Out of stock", text: "#8a3226", bg: "#fbe9e6", dot: "#a1402f" };
+            return { 
+                label: "Out of stock", 
+                text: isDark ? "#f08a7a" : "#8a3226", 
+                bg: isDark ? "rgba(239,68,68,0.14)" : "#fbe9e6", 
+                dot: isDark ? "#ef4444" : "#a1402f" 
+            };
         }
         if (item.stock_quantity <= (item.low_stock_threshold || 5)) {
-            return { label: `Low · ${item.stock_quantity} left`, text: "#8a5a0f", bg: "#fbf1de", dot: "#c1861f" };
+            return { 
+                label: `Low · ${item.stock_quantity} left`, 
+                text: isDark ? "#facc15" : "#8a5a0f", 
+                bg: isDark ? "rgba(234,179,8,0.12)" : "#fbf1de", 
+                dot: isDark ? "#facc15" : "#c1861f" 
+            };
         }
-        return { label: "In stock", text: "#155c42", bg: "#e4f3ec", dot: "#1f7a5c" };
+        return { 
+            label: "In stock", 
+            text: isDark ? "#4ade9d" : "#155c42", 
+            bg: isDark ? "rgba(62,207,142,0.12)" : "#e4f3ec", 
+            dot: isDark ? "#3ECF8E" : "#1f7a5c" 
+        };
     };
 
     const formatCurrency = (amount: number) =>
@@ -126,35 +146,29 @@ export default function Menu() {
         0,
     );
 
+    // 👇 REPLACED WITH PAGE LOADER
     if (loading) {
-        return (
-            //bg-[#eef0ea]
-            <div className="min-h-screen flex flex-col items-center justify-center">
-                <Loader2 className="h-10 w-10 animate-spin text-[#a8822f]" />
-                <p className="mt-4 text-[#8a8f83] text-sm">Loading menu items...</p>
-            </div>
-        );
+        return <PageLoader />;
     }
 
     return (
-        //bg-[#eef0ea]
-        <div className="min-h-screen">
+        <div className="min-h-screen bg-[color:var(--app-bg)]">
             <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
                 {/* Header */}
                 <div className="mb-7 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-5">
                     <div>
-                        <p className="text-[11px] font-semibold tracking-[0.18em] text-[#a8822f] uppercase mb-1 font-['IBM_Plex_Mono']">
+                        <p className="text-[11px] font-semibold tracking-[0.18em] text-[color:var(--brand-text)] uppercase mb-1 font-['IBM_Plex_Mono']">
                             Back of house
                         </p>
-                        <h1 className="font-['Space_Grotesk'] text-[28px] font-semibold text-[#1c2420] tracking-tight m-0">
+                        <h1 className="font-['Space_Grotesk'] text-[28px] font-semibold text-[color:var(--ink)] tracking-tight m-0">
                             Menu management
                         </h1>
-                        <p className="text-[13px] text-[#6b7268] mt-1">
+                        <p className="text-[13px] text-[color:var(--ink-3)] mt-1">
                             Browse, price, and track stock across the catalog
                         </p>
                     </div>
 
-                    {/* Catalog value — receipt-style summary, mirrors Register total */}
+                    {/* Catalog value */}
                     <div
                         className="relative rounded-lg px-6 py-4 min-w-[240px] shadow-[0_10px_30px_-12px_rgba(20,108,75,0.5)]"
                         style={{ backgroundColor: DARK_MINT }}
@@ -169,14 +183,12 @@ export default function Menu() {
                             {formatCurrency(totalCatalogValue)}
                         </p>
                         <div
-                            className="absolute -bottom-1.5 left-4 right-4 h-3 bg-[#eef0ea]"
+                            className="absolute -bottom-1.5 left-4 right-4 h-3 bg-[color:var(--app-bg)]"
                             style={{
-                                maskImage:
-                                    "radial-gradient(circle at 6px 0, transparent 5px, black 5.5px)",
+                                maskImage: "radial-gradient(circle at 6px 0, transparent 5px, black 5.5px)",
                                 maskSize: "12px 12px",
                                 maskRepeat: "repeat-x",
-                                WebkitMaskImage:
-                                    "radial-gradient(circle at 6px 0, transparent 5px, black 5.5px)",
+                                WebkitMaskImage: "radial-gradient(circle at 6px 0, transparent 5px, black 5.5px)",
                                 WebkitMaskSize: "12px 12px",
                                 WebkitMaskRepeat: "repeat-x",
                             }}
@@ -187,77 +199,47 @@ export default function Menu() {
                 {/* Stat cards */}
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
                     {[
-                        {
-                            label: "Items",
-                            value: String(items.length),
-                            icon: <ShoppingBag className="w-4 h-4" />,
-                        },
-                        {
-                            label: "Categories",
-                            value: String(categories.length - 1),
-                            icon: <Layers className="w-4 h-4" />,
-                        },
-                        {
-                            label: "Low stock",
-                            value: String(lowStockCount),
-                            icon: <TriangleAlert className="w-4 h-4" />,
-                        },
-                        {
-                            label: "Out of stock",
-                            value: String(outOfStockCount),
-                            icon: <PackageX className="w-4 h-4" />,
-                        },
+                        { label: "Items", value: String(items.length), icon: <ShoppingBag className="w-4 h-4" /> },
+                        { label: "Categories", value: String(categories.length - 1), icon: <Layers className="w-4 h-4" /> },
+                        { label: "Low stock", value: String(lowStockCount), icon: <TriangleAlert className="w-4 h-4" /> },
+                        { label: "Out of stock", value: String(outOfStockCount), icon: <PackageX className="w-4 h-4" /> },
                     ].map((s) => (
-                        <div
-                            key={s.label}
-                            className="bg-white rounded-lg p-4 border border-[#dde1d7]"
-                        >
+                        <div key={s.label} className="bg-[color:var(--panel)] rounded-lg p-4 border border-[color:var(--border-soft)]">
                             <div className="flex items-center justify-between mb-2">
-                                <p className="text-[10.5px] font-semibold text-[#8a8f83] uppercase tracking-wide font-['IBM_Plex_Mono']">
+                                <p className="text-[10.5px] font-semibold text-[color:var(--ink-4)] uppercase tracking-wide font-['IBM_Plex_Mono']">
                                     {s.label}
                                 </p>
-                                <span className="text-[#8a8f83]">{s.icon}</span>
+                                <span className="text-[color:var(--ink-4)]">{s.icon}</span>
                             </div>
-                            <p className="font-['Space_Grotesk'] text-xl font-semibold text-[#1c2420] tabular-nums">
+                            <p className="font-['Space_Grotesk'] text-xl font-semibold text-[color:var(--ink)] tabular-nums">
                                 {s.value}
                             </p>
                         </div>
                     ))}
                 </div>
 
-                {/* Category tabs — segmented control, same shape as Order tabs */}
-                <div className="inline-flex flex-wrap items-center gap-1 bg-white border border-[#dde1d7] rounded-lg p-1 mb-5">
+                {/* Category tabs */}
+                <div className="inline-flex flex-wrap items-center gap-1 bg-[color:var(--panel)] border border-[color:var(--border-soft)] rounded-lg p-1 mb-5">
                     {categories.map((category) => {
                         const active = selectedCategory === category;
                         const meta = category === "All" ? null : categoryMeta(category);
                         const count =
-                            category === "All"
-                                ? items.length
-                                : items.filter((i) => i.category === category).length;
+                            category === "All" ? items.length : items.filter((i) => i.category === category).length;
                         return (
                             <button
                                 key={category}
                                 onClick={() => setSelectedCategory(category)}
                                 style={active ? { backgroundColor: DARK_MINT } : undefined}
                                 className={`px-4 py-2 rounded-md text-[13px] font-medium transition-all flex items-center gap-2 ${
-                                    active
-                                        ? "text-white"
-                                        : "text-[#5c6258] hover:bg-[#f5f6f2]"
+                                    active ? "text-white" : "text-[color:var(--ink-3)] hover:bg-[color:var(--panel-hover)]"
                                 }`}
                             >
                                 {meta && (
-                                    <span
-                                        className="w-1.5 h-1.5 rounded-full"
-                                        style={{ backgroundColor: meta.dot }}
-                                    />
+                                    <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: meta.dot }} />
                                 )}
                                 {category !== "All" && getCategoryIcon(category)}
                                 {category}
-                                <span
-                                    className={`font-['IBM_Plex_Mono'] text-[10px] ${
-                                        active ? "text-white/70" : "text-[#a8ad9f]"
-                                    }`}
-                                >
+                                <span className={`font-['IBM_Plex_Mono'] text-[10px] ${active ? "text-white/70" : "text-[color:var(--ink-4)]"}`}>
                                     {count}
                                 </span>
                             </button>
@@ -266,20 +248,20 @@ export default function Menu() {
                 </div>
 
                 {/* Toolbar: search */}
-                <div className="bg-white rounded-lg border border-[#dde1d7] p-3 mb-5 flex flex-col sm:flex-row gap-3">
+                <div className="bg-[color:var(--panel)] rounded-lg border border-[color:var(--border-soft)] p-3 mb-5 flex flex-col sm:flex-row gap-3">
                     <div className="relative flex-1">
-                        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#a8ad9f]" />
+                        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[color:var(--ink-4)]" />
                         <input
                             type="text"
                             placeholder="Search menu items..."
                             value={searchTerm}
                             onChange={(e) => setSearchTerm(e.target.value)}
-                            className="w-full border border-[#e4e7dd] rounded-md py-2.5 pl-10 pr-4 text-sm focus:outline-none focus:ring-2 focus:ring-[#a8822f]/30 focus:border-[#a8822f] bg-[#f9faf7]"
+                            className="w-full border border-[color:var(--border-strong)] rounded-md py-2.5 pl-10 pr-4 text-sm focus:outline-none focus:ring-2 focus:ring-[#3ECF8E]/30 focus:border-[#3ECF8E] bg-[color:var(--app-bg)] text-[color:var(--ink)] placeholder:text-[color:var(--ink-4)]"
                         />
                     </div>
                     <button
                         onClick={fetchItems}
-                        className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-md text-[13px] font-medium text-[#5c6258] border border-[#e4e7dd] hover:bg-[#f5f6f2] transition-colors"
+                        className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-md text-[13px] font-medium text-[color:var(--ink-2)] border border-[color:var(--border-strong)] hover:bg-[color:var(--panel-hover)] transition-colors"
                     >
                         <RefreshCcw className="h-3.5 w-3.5" />
                         Refresh
@@ -288,12 +270,12 @@ export default function Menu() {
 
                 {/* Grid */}
                 {filteredItems.length === 0 ? (
-                    <div className="bg-white rounded-lg border border-[#dde1d7] flex flex-col items-center justify-center py-24">
-                        <ShoppingBag className="h-14 w-14 text-[#dde1d7]" />
-                        <p className="mt-4 text-lg font-semibold text-[#5c6258] font-['Space_Grotesk']">
+                    <div className="bg-[color:var(--panel)] rounded-lg border border-[color:var(--border-soft)] flex flex-col items-center justify-center py-24">
+                        <ShoppingBag className="h-14 w-14 text-[color:var(--border-soft)]" />
+                        <p className="mt-4 text-lg font-semibold text-[color:var(--ink-3)] font-['Space_Grotesk']">
                             No menu items found
                         </p>
-                        <p className="text-[#a8ad9f] text-sm mt-1">
+                        <p className="text-[color:var(--ink-4)] text-sm mt-1">
                             Try adjusting your search or category filter
                         </p>
                     </div>
@@ -307,37 +289,30 @@ export default function Menu() {
                             return (
                                 <div
                                     key={item.id}
-                                    className={`bg-white rounded-lg border border-[#dde1d7] overflow-hidden transition-all ${
-                                        isOutOfStock ? "opacity-70" : "hover:shadow-[0_10px_30px_-16px_rgba(28,36,32,0.35)]"
+                                    className={`bg-[color:var(--panel)] rounded-lg border border-[color:var(--border-soft)] overflow-hidden transition-all ${
+                                        isOutOfStock
+                                            ? "opacity-70"
+                                            : "hover:shadow-[0_10px_30px_-16px_rgba(28,36,32,0.35)]"
                                     }`}
                                 >
                                     {/* Image */}
-                                    <div className="relative h-40 bg-[#f5f6f2] overflow-hidden">
+                                    <div className="relative h-40 bg-[color:var(--panel-hover)] overflow-hidden">
                                         {item.image_url ? (
-                                            <img
-                                                src={item.image_url}
-                                                alt={item.name}
-                                                className="w-full h-full object-cover"
-                                            />
+                                            <img src={item.image_url} alt={item.name} className="w-full h-full object-cover" />
                                         ) : (
-                                            <div className="w-full h-full flex items-center justify-center text-[#dde1d7]">
+                                            <div className="w-full h-full flex items-center justify-center text-[color:var(--border-soft)]">
                                                 <span style={{ color: catMeta.dot }}>
-                                                    {React.cloneElement(getCategoryIcon(item.category), {
-                                                        className: "w-8 h-8",
-                                                    })}
+                                                    {React.cloneElement(getCategoryIcon(item.category), { className: "w-8 h-8" })}
                                                 </span>
                                             </div>
                                         )}
 
                                         <div className="absolute bottom-2 left-2">
                                             <span
-                                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold"
+                                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold border border-black/5 dark:border-white/5"
                                                 style={{ backgroundColor: catMeta.bg, color: catMeta.text }}
                                             >
-                                                <span
-                                                    className="w-1.5 h-1.5 rounded-full"
-                                                    style={{ backgroundColor: catMeta.dot }}
-                                                />
+                                                <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: catMeta.dot }} />
                                                 {item.category || "Uncategorized"}
                                             </span>
                                         </div>
@@ -357,31 +332,28 @@ export default function Menu() {
 
                                     {/* Content */}
                                     <div className="p-4">
-                                        <h3 className="font-['Space_Grotesk'] font-semibold text-[15px] text-[#1c2420] leading-tight mb-1">
+                                        <h3 className="font-['Space_Grotesk'] font-semibold text-[15px] text-[color:var(--ink)] leading-tight mb-1">
                                             {item.name}
                                         </h3>
-                                        <p className="text-[#8a8f83] text-xs line-clamp-2 mb-3 min-h-[32px]">
+                                        <p className="text-[color:var(--ink-3)] text-xs line-clamp-2 mb-3 min-h-[32px]">
                                             {item.description || "No description available"}
                                         </p>
 
                                         <div className="flex items-center justify-between mb-3">
-                                            <span className="font-['IBM_Plex_Mono'] font-semibold text-lg text-[#1c2420] tabular-nums flex items-center gap-0.5">
-                                                <PhilippinePeso className="w-3.5 h-3.5 text-[#a8822f]" />
+                                            <span className="font-['IBM_Plex_Mono'] font-semibold text-lg text-[color:var(--ink)] tabular-nums flex items-center gap-0.5">
+                                                <PhilippinePeso className="w-3.5 h-3.5 text-[color:var(--brand-text)]" />
                                                 {Number(item.price).toLocaleString()}
                                             </span>
-                                            <span className="text-[11px] text-[#8a8f83] font-['IBM_Plex_Mono']">
+                                            <span className="text-[11px] text-[color:var(--ink-4)] font-['IBM_Plex_Mono']">
                                                 stock {item.stock_quantity}
                                             </span>
                                         </div>
 
                                         <span
-                                            className="inline-flex w-full justify-center items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold"
+                                            className="inline-flex w-full justify-center items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold border border-transparent"
                                             style={{ backgroundColor: stock.bg, color: stock.text }}
                                         >
-                                            <span
-                                                className="w-1.5 h-1.5 rounded-full"
-                                                style={{ backgroundColor: stock.dot }}
-                                            />
+                                            <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: stock.dot }} />
                                             {stock.label}
                                         </span>
                                     </div>
@@ -394,7 +366,7 @@ export default function Menu() {
                 {/* Footer */}
                 {filteredItems.length > 0 && (
                     <div className="flex items-center justify-between mt-5">
-                        <p className="text-xs text-[#8a8f83] font-['IBM_Plex_Mono']">
+                        <p className="text-xs text-[color:var(--ink-4)] font-['IBM_Plex_Mono']">
                             Showing {filteredItems.length} of {items.length} items
                         </p>
                     </div>

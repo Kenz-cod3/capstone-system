@@ -38,6 +38,13 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select";
 import SettingsModal from "@/components/AdminComponents/SettingsModal";
 import {
     Dialog,
@@ -138,9 +145,9 @@ const AdminLayout = ({
     const [isTransitioning, setIsTransitioning] = useState(false);
 
     const [messages, setMessages] = useState<any[]>([]);
-    const [chatFilter, setChatFilter] = useState<"all" | "guest" | "staff">(
-        "all",
-    );
+    const [chatFilter, setChatFilter] = useState<
+        "all" | "guest" | "staff" | "cashier"
+    >("all");
     const [unreadMessages, setUnreadMessages] = useState(0);
     const [isChatOpen, setIsChatOpen] = useState(false);
 
@@ -153,6 +160,8 @@ const AdminLayout = ({
     const [activeChatUser, setActiveChatUser] = useState<{
         id: number;
         name: string;
+        role: string;
+        profileImage: string | null;
     } | null>(null);
 
     const chatDropdownRef = useRef<HTMLDivElement | null>(null);
@@ -222,7 +231,7 @@ const AdminLayout = ({
         "/walk-in-guests": "Walk-in Guests",
         "/rooms": "Rooms",
         "/expenses": "All Cash Transactions",
-        "/cash-management": "Cash Management",
+        "/cash-management": "Cash Collections",
         "/guests": "Online Guests",
         "/walkin-guest": "WalkIn Guest",
         "/staff": "System Users",
@@ -807,7 +816,13 @@ const AdminLayout = ({
 
     useEffect(() => {
         const handleClickOutside = (e: MouseEvent) => {
-            const target = e.target as Node;
+            const target = e.target as HTMLElement;
+
+            // Detect clicks inside the filter dropdown (Radix portal)
+            const insideChatFilter = target.closest(
+                "[data-chat-filter-select]",
+            );
+
             const insideChatDropdown =
                 chatDropdownRef.current?.contains(target);
             const insideChatBox = chatBoxRef.current?.contains(target);
@@ -826,7 +841,8 @@ const AdminLayout = ({
                 if (
                     !insideChatDropdown &&
                     !insideChatBox &&
-                    !insideChatButton
+                    !insideChatButton &&
+                    !insideChatFilter
                 ) {
                     setIsChatOpen(false);
                 }
@@ -1087,8 +1103,8 @@ const AdminLayout = ({
             label: "FINANCE",
             items: [
                 {
-                    name: "Cash Management",
-                    description: "Cash transactions",
+                    name: "Cash Collections",
+                    description: "Cash Collection of the staff",
                     href: "/cash-management",
                     icon: TrendingUp,
                 },
@@ -1434,21 +1450,61 @@ const AdminLayout = ({
                 <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
                     <h2 className="text-base font-bold text-gray-900">Chats</h2>
                     <div className="flex items-center gap-4">
-                        <div className="flex gap-2">
-                            {["all", "guest", "staff"].map((type) => (
-                                <button
-                                    key={type}
-                                    onClick={() => setChatFilter(type as any)}
-                                    className={`px-3 py-1 text-xs rounded-full capitalize transition ${
-                                        chatFilter === type
-                                            ? "bg-emerald-500 text-white"
-                                            : "bg-gray-100 text-gray-600 hover:bg-gray-200"
-                                    } select-none`}
+                        <Select
+                            value={chatFilter}
+                            onValueChange={(value) =>
+                                setChatFilter(
+                                    value as
+                                        | "all"
+                                        | "guest"
+                                        | "staff"
+                                        | "cashier",
+                                )
+                            }
+                        >
+                            <SelectTrigger
+                                className={`h-9 w-[140px] gap-2 rounded-lg !border-[1px] !bg-white px-3 text-xs font-medium text-slate-700 outline-none ring-0 transition-all ${
+                                    chatFilter !== "all"
+                                        ? "!border-emerald-400 !shadow-[0_1px_3px_rgba(16,185,129,0.12)]"
+                                        : "!border-[#CBD5E1] !shadow-[0_1px_3px_rgba(15,23,42,0.08)]"
+                                }`}
+                            >
+                                <SelectValue placeholder="All Chats" />
+                            </SelectTrigger>
+
+                            <SelectContent
+                                data-chat-filter-select
+                                className="!rounded-lg !border !border-slate-200 !bg-white p-1 shadow-md !outline-none !ring-0 focus:!outline-none focus:!ring-0"
+                            >
+                                <SelectItem
+                                    value="all"
+                                    className="cursor-pointer rounded-md py-2 pl-2 pr-8 text-xs font-medium text-slate-700 focus:bg-emerald-50 focus:text-emerald-700 data-[state=checked]:font-semibold data-[state=checked]:text-emerald-700"
                                 >
-                                    {type}
-                                </button>
-                            ))}
-                        </div>
+                                    All Chats
+                                </SelectItem>
+
+                                <SelectItem
+                                    value="guest"
+                                    className="cursor-pointer rounded-md py-2 pl-2 pr-8 text-xs font-medium text-slate-700 focus:bg-emerald-50 focus:text-emerald-700 data-[state=checked]:font-semibold data-[state=checked]:text-emerald-700"
+                                >
+                                    Guest
+                                </SelectItem>
+
+                                <SelectItem
+                                    value="staff"
+                                    className="cursor-pointer rounded-md py-2 pl-2 pr-8 text-xs font-medium text-slate-700 focus:bg-emerald-50 focus:text-emerald-700 data-[state=checked]:font-semibold data-[state=checked]:text-emerald-700"
+                                >
+                                    Staff
+                                </SelectItem>
+
+                                <SelectItem
+                                    value="cashier"
+                                    className="cursor-pointer rounded-md py-2 pl-2 pr-8 text-xs font-medium text-slate-700 focus:bg-emerald-50 focus:text-emerald-700 data-[state=checked]:font-semibold data-[state=checked]:text-emerald-700"
+                                >
+                                    Cashier
+                                </SelectItem>
+                            </SelectContent>
+                        </Select>
                         <div className="flex items-center gap-2">
                             <button
                                 onClick={refreshData}
@@ -1466,7 +1522,7 @@ const AdminLayout = ({
                 <div
                     ref={messageRef}
                     data-scroll-area
-                    className="max-h-96 overflow-y-auto scrollbar-mint px-2 py-2"
+                    className="max-h-96 overflow-y-auto scrollbar-mint px-2 py-0"
                 >
                     {messagesLoading ? (
                         <div className="p-8 text-center text-gray-400 text-sm">
@@ -1494,7 +1550,17 @@ const AdminLayout = ({
                                         onClick={() => {
                                             setActiveChatUser({
                                                 id: chatUser.id,
-                                                name: chatUser.first_name,
+                                                name: [
+                                                    chatUser.first_name,
+                                                    chatUser.last_name,
+                                                ]
+                                                    .filter(Boolean)
+                                                    .join(" "),
+                                                role: chatUser.role || "Guest",
+                                                profileImage:
+                                                    chatUser.avatar_url ||
+                                                    chatUser.profile_image ||
+                                                    null,
                                             });
                                             setMessages((prev) =>
                                                 prev.map((msg) =>
@@ -1505,10 +1571,10 @@ const AdminLayout = ({
                                             );
                                             fetchMessages();
                                         }}
-                                        className="px-4 py-3 cursor-pointer hover:bg-gray-50 transition rounded-lg mb-1 select-none"
+                                        className="px-4 py-4 cursor-pointer hover:bg-gray-50 transition select-none border-b border-gray-100 last:border-b-0 min-h-[72px]"
                                     >
                                         <div className="flex items-center gap-3">
-                                            <Avatar className="h-9 w-9 border-0 ring-0 shadow-none overflow-hidden">
+                                            <Avatar className="h-10 w-10 shrink-0 overflow-hidden border-2 border-white ring-2 ring-emerald-100 shadow-sm">
                                                 <AvatarImage
                                                     src={chatUser.avatar_url}
                                                     className="h-full w-full object-cover border-0"
@@ -1517,18 +1583,25 @@ const AdminLayout = ({
                                                     {chatUser.first_name?.[0]}
                                                 </AvatarFallback>
                                             </Avatar>
-                                            <div className="flex-1 min-w-0">
-                                                <div className="flex justify-between items-center">
-                                                    <p className="text-sm font-semibold text-gray-800 truncate">
-                                                        {chatUser.first_name}
-                                                    </p>
+                                            <div className="flex-1 min-w-0 flex flex-col justify-center gap-0">
+                                                <div className="flex items-center justify-between">
+                                                    <span className="text-[13px] font-semibold text-gray-800 truncate leading-[16px]">
+                                                        {[
+                                                            chatUser.first_name,
+                                                            chatUser.last_name,
+                                                        ]
+                                                            .filter(Boolean)
+                                                            .join(" ")}
+                                                    </span>
+
                                                     {c.unread > 0 && (
                                                         <span className="text-xs bg-blue-500 text-white px-2 py-0.5 rounded-full">
                                                             {c.unread}
                                                         </span>
                                                     )}
                                                 </div>
-                                                <p className="text-xs text-gray-500 truncate">
+
+                                                <span className="text-[11px] text-gray-500 truncate leading-[14px]">
                                                     {c.last_sender_id ===
                                                         user?.id && (
                                                         <span className="text-gray-400">
@@ -1536,7 +1609,7 @@ const AdminLayout = ({
                                                         </span>
                                                     )}
                                                     {c.last_message}
-                                                </p>
+                                                </span>
                                             </div>
                                         </div>
                                     </div>
@@ -1620,7 +1693,7 @@ const AdminLayout = ({
                                         className={`px-4 py-3 cursor-pointer hover:bg-gray-50 rounded-lg mb-1 select-none ${!n.is_read ? "bg-emerald-50" : ""}`}
                                     >
                                         <div className="flex justify-between items-center">
-                                            <p className="text-sm font-semibold text-gray-800 truncate">
+                                            <p className="text-sm font-semibold text-gray-800 truncate leading-5">
                                                 {n.title}
                                             </p>
                                             {!n.is_read && (
@@ -2224,6 +2297,11 @@ const AdminLayout = ({
                     <ChatBox
                         userId={activeChatUser.id}
                         userName={activeChatUser.name}
+                        userRole={
+                            activeChatUser.role.charAt(0).toUpperCase() +
+                            activeChatUser.role.slice(1).toLowerCase()
+                        }
+                        userProfileImage={activeChatUser.profileImage}
                         onClose={() => setActiveChatUser(null)}
                         onMessageSent={(msg) => {
                             setMessages((prev) => {

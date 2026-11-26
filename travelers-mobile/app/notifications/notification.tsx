@@ -24,6 +24,8 @@ import { Animated } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { useCallback } from "react";
 
+import PageLoader from "@/components/PageLoader";
+
 type NotificationType = {
   id: number;
   user_id?: number;
@@ -199,18 +201,15 @@ export default function Notification() {
   };
 
   const openNotificationDetails = async (item: NotificationType) => {
-    // Close any opened swipe action first
     if (swipeableRefs.current[item.id]) {
       swipeableRefs.current[item.id]?.close();
     }
 
     setOpenedSwipeableId(null);
 
-    // Show notification details FIRST
     setSelectedNotification(item);
     setShowNotificationDetails(true);
 
-    // Mark as read
     if (!item.is_read) {
       await markAsRead(item.id);
     }
@@ -317,97 +316,66 @@ export default function Notification() {
     return date.toLocaleDateString();
   };
 
-  // ── LOADING ──
-  if (!isLoaded || loading) {
-    return (
-      <View
+  const isLoading = !isLoaded || loading;
+  const isEmpty = !isLoading && data.length === 0;
+
+  // =========================================================
+  // RENDER
+  // Header is ALWAYS visible. Only the body below it switches
+  // between loader / empty state / list.
+  // =========================================================
+
+  return (
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: "#faf8f3" }}>
+      <StatusBar
+        translucent
+        backgroundColor="transparent"
+        barStyle="light-content"
+      />
+
+      {/* ── HEADER ── */}
+      <LinearGradient
+        colors={["#0d2e1f", "#1a4a35"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
         style={{
-          flex: 1,
-          justifyContent: "center",
-          alignItems: "center",
-          backgroundColor: "#faf8f3",
+          paddingTop: insets.top + 16,
+          paddingBottom: 28,
+          paddingHorizontal: 24,
         }}
       >
-        <StatusBar
-          translucent
-          backgroundColor="transparent"
-          barStyle="light-content"
+        <View
+          style={{
+            position: "absolute",
+            width: 240,
+            height: 240,
+            top: -60,
+            right: -60,
+            borderRadius: 120,
+            borderWidth: 1,
+            borderColor: "rgba(255,255,255,0.05)",
+          }}
         />
         <View
           style={{
-            width: 64,
-            height: 64,
-            borderRadius: 32,
+            position: "absolute",
+            width: 140,
+            height: 140,
+            top: -10,
+            right: -10,
+            borderRadius: 70,
             borderWidth: 1,
-            borderColor: "rgba(26,74,53,0.2)",
-            justifyContent: "center",
-            alignItems: "center",
-            marginBottom: 20,
+            borderColor: "rgba(255,255,255,0.05)",
           }}
-        >
-          <ActivityIndicator size="large" color="#1a4a35" />
-        </View>
-        <Text
-          style={{
-            color: "#1a4a35",
-            fontSize: 14,
-            letterSpacing: 3,
-            textTransform: "uppercase",
-            fontFamily: "Georgia",
-          }}
-        >
-          Loading
-        </Text>
-      </View>
-    );
-  }
-
-  // ── EMPTY ──
-  if (data.length === 0) {
-    return (
-      <View style={{ flex: 1, backgroundColor: "#faf8f3" }}>
-        <StatusBar
-          translucent
-          backgroundColor="transparent"
-          barStyle="light-content"
         />
 
-        <LinearGradient
-          colors={["#0d2e1f", "#1a4a35"]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
+        <View
           style={{
-            paddingTop: insets.top + 16,
-            paddingBottom: 28,
-            paddingHorizontal: 24,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
           }}
         >
-          {/* Decorative circles */}
-          <View
-            style={{
-              position: "absolute",
-              width: 240,
-              height: 240,
-              top: -60,
-              right: -60,
-              borderRadius: 120,
-              borderWidth: 1,
-              borderColor: "rgba(255,255,255,0.05)",
-            }}
-          />
-          <View
-            style={{
-              position: "absolute",
-              width: 140,
-              height: 140,
-              top: -10,
-              right: -10,
-              borderRadius: 70,
-              borderWidth: 1,
-              borderColor: "rgba(255,255,255,0.05)",
-            }}
-          />
-
           <View style={{ flexDirection: "row", alignItems: "center" }}>
             <TouchableOpacity
               onPress={() => router.back()}
@@ -444,8 +412,55 @@ export default function Notification() {
               </Text>
             </View>
           </View>
-        </LinearGradient>
 
+          {!isLoading && data.some((item) => !item.is_read) && (
+            <TouchableOpacity
+              onPress={async () => {
+                closeAllSwipeables();
+                try {
+                  await api.put(`/notifications/user/${user.id}/read-all`);
+                  await fetchNotifications(false);
+                } catch (e) {
+                  console.log("READ ALL ERROR:", e);
+                }
+              }}
+              style={{
+                backgroundColor: "rgba(201,169,110,0.15)",
+                borderWidth: 1,
+                borderColor: "rgba(201,169,110,0.3)",
+                paddingHorizontal: 12,
+                paddingVertical: 6,
+                borderRadius: 999,
+              }}
+              activeOpacity={0.8}
+            >
+              <Text
+                style={{
+                  color: "#c9a96e",
+                  fontSize: 11,
+                  letterSpacing: 1,
+                  textTransform: "uppercase",
+                }}
+              >
+                Mark all read
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      </LinearGradient>
+
+      {/* ── BODY ── */}
+      {isLoading ? (
+        // LOADING: below the header only
+        <View style={{ flex: 1, overflow: "hidden" }}>
+          <PageLoader
+            label="Loading notifications..."
+            size={120}
+            backgroundColor="#faf8f3"
+          />
+        </View>
+      ) : isEmpty ? (
+        // EMPTY
         <View
           style={{
             flex: 1,
@@ -495,324 +510,189 @@ export default function Notification() {
             You're all caught up!
           </Text>
         </View>
-      </View>
-    );
-  }
-
-  // ── MAIN ──
-  return (
-    <GestureHandlerRootView style={{ flex: 1, backgroundColor: "#faf8f3" }}>
-      <StatusBar
-        translucent
-        backgroundColor="transparent"
-        barStyle="light-content"
-      />
-
-      {/* ── HEADER ── */}
-      <LinearGradient
-        colors={["#0d2e1f", "#1a4a35"]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={{
-          paddingTop: insets.top + 16,
-          paddingBottom: 28,
-          paddingHorizontal: 24,
-        }}
-      >
-        {/* Decorative circles */}
-        <View
-          style={{
-            position: "absolute",
-            width: 240,
-            height: 240,
-            top: -60,
-            right: -60,
-            borderRadius: 120,
-            borderWidth: 1,
-            borderColor: "rgba(255,255,255,0.05)",
-          }}
-        />
-        <View
-          style={{
-            position: "absolute",
-            width: 140,
-            height: 140,
-            top: -10,
-            right: -10,
-            borderRadius: 70,
-            borderWidth: 1,
-            borderColor: "rgba(255,255,255,0.05)",
-          }}
-        />
-
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-          }}
-        >
-          {/* Back + title */}
-          <View style={{ flexDirection: "row", alignItems: "center" }}>
-            <TouchableOpacity
-              onPress={() => router.back()}
-              style={{
-                width: 40,
-                height: 40,
-                borderRadius: 20,
-                backgroundColor: "rgba(0,0,0,0.2)",
-                borderWidth: 1,
-                borderColor: "rgba(255,255,255,0.15)",
-                justifyContent: "center",
-                alignItems: "center",
-              }}
-              activeOpacity={0.8}
-            >
-              <Ionicons name="chevron-back" size={22} color="#fff" />
-            </TouchableOpacity>
-            <View style={{ marginLeft: 16 }}>
-              <Text
+      ) : (
+        // LIST
+        <FlatList
+          data={sections}
+          keyExtractor={(item, index) => `${item.title}-${index}`}
+          contentContainerStyle={{ paddingBottom: 40 + insets.bottom }}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              colors={["#1a4a35"]}
+              tintColor="#1a4a35"
+            />
+          }
+          renderItem={({ item: section }) => (
+            <View>
+              <View
                 style={{
-                  color: "#c9a96e",
-                  fontSize: 10,
-                  letterSpacing: 4,
-                  textTransform: "uppercase",
-                  marginBottom: 2,
+                  paddingHorizontal: 24,
+                  paddingVertical: 10,
+                  marginTop: 8,
                 }}
               >
-                Lyn Enia's Inn
-              </Text>
-              <Text
-                style={{ color: "#fff", fontSize: 28, fontFamily: "Georgia" }}
-              >
-                Notifications
-              </Text>
-            </View>
-          </View>
-
-          {/* Mark all read */}
-          {data.some((item) => !item.is_read) && (
-            <TouchableOpacity
-              onPress={async () => {
-                closeAllSwipeables();
-                try {
-                  await api.put(`/notifications/user/${user.id}/read-all`);
-                  await fetchNotifications(false);
-                } catch (e) {
-                  console.log("READ ALL ERROR:", e);
-                }
-              }}
-              style={{
-                backgroundColor: "rgba(201,169,110,0.15)",
-                borderWidth: 1,
-                borderColor: "rgba(201,169,110,0.3)",
-                paddingHorizontal: 12,
-                paddingVertical: 6,
-                borderRadius: 999,
-              }}
-              activeOpacity={0.8}
-            >
-              <Text
-                style={{
-                  color: "#c9a96e",
-                  fontSize: 11,
-                  letterSpacing: 1,
-                  textTransform: "uppercase",
-                }}
-              >
-                Mark all read
-              </Text>
-            </TouchableOpacity>
-          )}
-        </View>
-      </LinearGradient>
-
-      {/* ── LIST ── */}
-      <FlatList
-        data={sections}
-        keyExtractor={(item, index) => `${item.title}-${index}`}
-        contentContainerStyle={{ paddingBottom: 40 + insets.bottom }}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            colors={["#1a4a35"]}
-            tintColor="#1a4a35"
-          />
-        }
-        renderItem={({ item: section }) => (
-          <View>
-            {/* Section label */}
-            <View
-              style={{
-                paddingHorizontal: 24,
-                paddingVertical: 10,
-                marginTop: 8,
-              }}
-            >
-              <Text
-                style={{
-                  fontSize: 10,
-                  letterSpacing: 3,
-                  textTransform: "uppercase",
-                  color: "rgba(26,74,53,0.4)",
-                  fontFamily: "Georgia",
-                }}
-              >
-                {section.title}
-              </Text>
-            </View>
-
-            {/* Items */}
-            {section.data.map((item) => (
-              <Swipeable
-                key={item.id}
-                ref={(ref) => {
-                  if (ref) swipeableRefs.current[item.id] = ref;
-                }}
-                renderRightActions={(progress, dragX) =>
-                  renderRightActions(progress, dragX, item.id)
-                }
-                friction={2}
-                rightThreshold={40}
-                overshootRight={false}
-                overshootFriction={10}
-                onSwipeableWillOpen={() => closeOtherSwipeables(item.id)}
-                onSwipeableOpen={() => setOpenedSwipeableId(item.id)}
-                onSwipeableClose={() => setOpenedSwipeableId(null)}
-                enableTrackpadTwoFingerGesture
-              >
-                <TouchableOpacity
-                  delayPressIn={100}
-                  activeOpacity={0.7}
-                  onPress={() => openNotificationDetails(item)}
+                <Text
                   style={{
-                    height: ROW_HEIGHT,
-                    paddingVertical: 12,
-                    paddingHorizontal: 20,
-                    backgroundColor: item.is_read
-                      ? "#faf8f3"
-                      : "rgba(26,74,53,0.04)",
-                    borderBottomWidth: 1,
-                    borderBottomColor: "rgba(26,74,53,0.06)",
-                    opacity: deletingId === item.id ? 0.4 : 1,
-                    flexDirection: "row",
-                    alignItems: "center",
+                    fontSize: 10,
+                    letterSpacing: 3,
+                    textTransform: "uppercase",
+                    color: "rgba(26,74,53,0.4)",
+                    fontFamily: "Georgia",
                   }}
                 >
-                  {/* Icon */}
-                  <View
+                  {section.title}
+                </Text>
+              </View>
+
+              {section.data.map((item) => (
+                <Swipeable
+                  key={item.id}
+                  ref={(ref) => {
+                    if (ref) swipeableRefs.current[item.id] = ref;
+                  }}
+                  renderRightActions={(progress, dragX) =>
+                    renderRightActions(progress, dragX, item.id)
+                  }
+                  friction={2}
+                  rightThreshold={40}
+                  overshootRight={false}
+                  overshootFriction={10}
+                  onSwipeableWillOpen={() => closeOtherSwipeables(item.id)}
+                  onSwipeableOpen={() => setOpenedSwipeableId(item.id)}
+                  onSwipeableClose={() => setOpenedSwipeableId(null)}
+                  enableTrackpadTwoFingerGesture
+                >
+                  <TouchableOpacity
+                    delayPressIn={100}
+                    activeOpacity={0.7}
+                    onPress={() => openNotificationDetails(item)}
                     style={{
-                      width: 40,
-                      height: 40,
-                      borderRadius: 20,
+                      height: ROW_HEIGHT,
+                      paddingVertical: 12,
+                      paddingHorizontal: 20,
                       backgroundColor: item.is_read
-                        ? "rgba(26,74,53,0.06)"
-                        : "rgba(201,169,110,0.12)",
-                      borderWidth: 1,
-                      borderColor: item.is_read
-                        ? "rgba(26,74,53,0.1)"
-                        : "rgba(201,169,110,0.25)",
-                      justifyContent: "center",
+                        ? "#faf8f3"
+                        : "rgba(26,74,53,0.04)",
+                      borderBottomWidth: 1,
+                      borderBottomColor: "rgba(26,74,53,0.06)",
+                      opacity: deletingId === item.id ? 0.4 : 1,
+                      flexDirection: "row",
                       alignItems: "center",
-                      marginRight: 14,
                     }}
                   >
-                    <Ionicons
-                      name={
-                        item.is_read ? "notifications-outline" : "notifications"
-                      }
-                      size={18}
-                      color={item.is_read ? "rgba(26,74,53,0.35)" : "#c9a96e"}
-                    />
-                  </View>
-
-                  {/* Text */}
-                  <View style={{ flex: 1 }}>
                     <View
                       style={{
-                        flexDirection: "row",
-                        justifyContent: "space-between",
+                        width: 40,
+                        height: 40,
+                        borderRadius: 20,
+                        backgroundColor: item.is_read
+                          ? "rgba(26,74,53,0.06)"
+                          : "rgba(201,169,110,0.12)",
+                        borderWidth: 1,
+                        borderColor: item.is_read
+                          ? "rgba(26,74,53,0.1)"
+                          : "rgba(201,169,110,0.25)",
+                        justifyContent: "center",
                         alignItems: "center",
-                        marginBottom: 3,
+                        marginRight: 14,
                       }}
                     >
-                      <Text
-                        numberOfLines={1}
-                        style={{
-                          flex: 1,
-                          fontSize: 14,
-                          fontFamily: "Georgia",
-                          color: item.is_read
-                            ? "rgba(26,74,53,0.5)"
-                            : "#1a4a35",
-                        }}
-                      >
-                        {item.title}
-                      </Text>
-                      {/* Unread dot */}
-                      {!item.is_read && (
-                        <View
-                          style={{
-                            width: 7,
-                            height: 7,
-                            borderRadius: 4,
-                            backgroundColor: "#c9a96e",
-                            marginLeft: 8,
-                          }}
-                        />
-                      )}
+                      <Ionicons
+                        name={
+                          item.is_read
+                            ? "notifications-outline"
+                            : "notifications"
+                        }
+                        size={18}
+                        color={item.is_read ? "rgba(26,74,53,0.35)" : "#c9a96e"}
+                      />
                     </View>
 
-                    <Text
-                      numberOfLines={2}
-                      style={{
-                        fontSize: 12,
-                        color: item.is_read
-                          ? "rgba(26,74,53,0.35)"
-                          : "rgba(26,74,53,0.6)",
-                        lineHeight: 18,
-                      }}
-                    >
-                      {item.message}
-                    </Text>
-
-                    {item.created_at && (
+                    <View style={{ flex: 1 }}>
                       <View
                         style={{
                           flexDirection: "row",
+                          justifyContent: "space-between",
                           alignItems: "center",
-                          marginTop: 3,
+                          marginBottom: 3,
                         }}
                       >
-                        <Ionicons
-                          name="time-outline"
-                          size={11}
-                          color="rgba(26,74,53,0.3)"
-                        />
                         <Text
+                          numberOfLines={1}
                           style={{
-                            fontSize: 11,
-                            color: "rgba(26,74,53,0.3)",
-                            marginLeft: 3,
-                            letterSpacing: 0.5,
+                            flex: 1,
+                            fontSize: 14,
+                            fontFamily: "Georgia",
+                            color: item.is_read
+                              ? "rgba(26,74,53,0.5)"
+                              : "#1a4a35",
                           }}
                         >
-                          {getTimeAgo(item.created_at)}
+                          {item.title}
                         </Text>
+                        {!item.is_read && (
+                          <View
+                            style={{
+                              width: 7,
+                              height: 7,
+                              borderRadius: 4,
+                              backgroundColor: "#c9a96e",
+                              marginLeft: 8,
+                            }}
+                          />
+                        )}
                       </View>
-                    )}
-                  </View>
-                </TouchableOpacity>
-              </Swipeable>
-            ))}
-          </View>
-        )}
-      />
-      {/* =====================================================
-    NOTIFICATION DETAILS MODAL
-===================================================== */}
 
+                      <Text
+                        numberOfLines={2}
+                        style={{
+                          fontSize: 12,
+                          color: item.is_read
+                            ? "rgba(26,74,53,0.35)"
+                            : "rgba(26,74,53,0.6)",
+                          lineHeight: 18,
+                        }}
+                      >
+                        {item.message}
+                      </Text>
+
+                      {item.created_at && (
+                        <View
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            marginTop: 3,
+                          }}
+                        >
+                          <Ionicons
+                            name="time-outline"
+                            size={11}
+                            color="rgba(26,74,53,0.3)"
+                          />
+                          <Text
+                            style={{
+                              fontSize: 11,
+                              color: "rgba(26,74,53,0.3)",
+                              marginLeft: 3,
+                              letterSpacing: 0.5,
+                            }}
+                          >
+                            {getTimeAgo(item.created_at)}
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+                  </TouchableOpacity>
+                </Swipeable>
+              ))}
+            </View>
+          )}
+        />
+      )}
+
+      {/* NOTIFICATION DETAILS MODAL */}
       <Modal
         visible={showNotificationDetails}
         transparent
@@ -838,7 +718,6 @@ export default function Notification() {
               paddingBottom: insets.bottom + 20,
             }}
           >
-            {/* HANDLE */}
             <View
               style={{
                 width: 42,
@@ -858,7 +737,6 @@ export default function Notification() {
                 paddingTop: 12,
               }}
             >
-              {/* HEADER */}
               <View
                 style={{
                   flexDirection: "row",
@@ -906,7 +784,6 @@ export default function Notification() {
                   )}
                 </View>
 
-                {/* CLOSE */}
                 <TouchableOpacity
                   onPress={() => {
                     setShowNotificationDetails(false);
@@ -925,7 +802,6 @@ export default function Notification() {
                 </TouchableOpacity>
               </View>
 
-              {/* DETAILS */}
               <View
                 style={{
                   backgroundColor: "#fff",
@@ -959,7 +835,6 @@ export default function Notification() {
                 </Text>
               </View>
 
-              {/* VIEW BOOKING */}
               {selectedNotification?.booking_id && (
                 <TouchableOpacity
                   activeOpacity={0.85}
@@ -1008,7 +883,6 @@ export default function Notification() {
                 </TouchableOpacity>
               )}
 
-              {/* CLOSE */}
               <TouchableOpacity
                 activeOpacity={0.8}
                 onPress={() => {

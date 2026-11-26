@@ -10,6 +10,7 @@ class RoomIncident extends Model
     use HasFactory;
 
     protected $fillable = [
+        'cleaning_log_id',
         'room_id',
         'cleaner_id',
         'resolved_by',
@@ -19,6 +20,10 @@ class RoomIncident extends Model
         'note',
         'damage_cost',
         'settled_at',
+        'payment_intent_id',
+        'payment_status',
+        'settled_via',
+        'qr_requested_by',
         'photos',
         'reported_at',
         'resolved_at',
@@ -36,6 +41,11 @@ class RoomIncident extends Model
     public function room()
     {
         return $this->belongsTo(Room::class);
+    }
+
+    public function cleaningLog()
+    {
+        return $this->belongsTo(CleaningLog::class);
     }
 
     public function cleaner()
@@ -56,5 +66,12 @@ class RoomIncident extends Model
     public function notifications()
     {
         return $this->hasMany(Notification::class, 'room_incident_id');
+    }
+
+    // Damage fee payment (booking_payments.incident_id)
+    public function payment()
+    {
+        return $this->hasOne(BookingPayment::class, 'incident_id')
+            ->where('payment_status', 'paid');
     }
 }

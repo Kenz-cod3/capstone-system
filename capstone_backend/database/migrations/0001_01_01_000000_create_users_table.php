@@ -42,6 +42,8 @@ return new class extends Migration
             $table->string('token')->unique();
             $table->timestamp('expires_at')->nullable();
             $table->timestamp('used_at')->nullable();
+            $table->timestamp('verified_at')->nullable();
+            $table->unsignedTinyInteger('attempts')->default(0);
             $table->timestamps();
 
             // ADD FOREIGN KEY MANUALLY

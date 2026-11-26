@@ -426,6 +426,14 @@ class PayMongoController extends Controller
             return app(\App\Http\Controllers\OrderQrController::class)
                 ->webhook($request);
         }
+
+        // Damage fee (Room Incident) → ipasa sa RoomIncidentController
+        if (data_get($metadata, 'source') === 'damage_fee') {
+            Log::info('Webhook: Routing to RoomIncidentController (Damage Fee)');
+
+            return app(\App\Http\Controllers\RoomIncidentController::class)
+                ->damageFeeWebhook($request);
+        }
         // ============================================================
 
         // Fee payments (early check-in, late check-out, extension): ang webhook na ang nagre-record
@@ -809,17 +817,70 @@ class PayMongoController extends Controller
             return response()->json(['message' => 'Forbidden'], 403);
         }
 
-        $query = \App\Models\PaymentLog::query()->latest('paid_at');
+        $validated = $request->validate([
+            'page'      => 'nullable|integer|min:1',
+            'per_page'  => 'nullable|integer|min:1',
+            'search'    => 'nullable|string|max:100',
+            'method'    => 'nullable|string|max:30',
+            'date_from' => 'nullable|date_format:Y-m-d',
+            'date_to'   => 'nullable|date_format:Y-m-d|after_or_equal:date_from',
+        ]);
 
-        if ($search = $request->search) {
+        $perPage = min((int) ($validated['per_page'] ?? 10), 100);
+
+        // Petsa ng bayad: paid_at, kung wala ay created_at
+        $dateExpr = 'DATE(COALESCE(paid_at, created_at))';
+
+        $query = \App\Models\PaymentLog::query();
+
+        // SEARCH: payment_id, intent_id, description (may BOOK-REF), booking_id
+        if (! empty($validated['search'])) {
+            $search = trim($validated['search']);
+
             $query->where(function ($q) use ($search) {
                 $q->where('payment_id', 'like', "%{$search}%")
+                    ->orWhere('intent_id', 'like', "%{$search}%")
                     ->orWhere('description', 'like', "%{$search}%")
-                    ->orWhere('booking_id', $search);
+                    ->orWhere('booking_id', 'like', "%{$search}%");
             });
         }
 
-        return response()->json($query->paginate($request->per_page ?? 15));
+        // METHOD (qrph, gcash, ...)
+        if (! empty($validated['method'])) {
+            $query->where('method', strtolower($validated['method']));
+        }
+
+        // DATE RANGE (inclusive)
+        if (! empty($validated['date_from'])) {
+            $query->whereRaw("{$dateExpr} >= ?", [$validated['date_from']]);
+        }
+
+        if (! empty($validated['date_to'])) {
+            $query->whereRaw("{$dateExpr} <= ?", [$validated['date_to']]);
+        }
+
+        // SUMMARY: sa LAHAT ng filtered records, hindi lang sa page
+        $summary = (clone $query)
+            ->selectRaw('
+                COALESCE(SUM(amount), 0)     AS total_gross,
+                COALESCE(SUM(fee), 0)        AS total_fees,
+                COALESCE(SUM(net_amount), 0) AS total_net
+            ')
+            ->first();
+
+        // Pinakabago muna
+        $paginator = $query
+            ->orderByRaw('COALESCE(paid_at, created_at) DESC')
+            ->orderByDesc('id')
+            ->paginate($perPage);
+
+        return response()->json(array_merge($paginator->toArray(), [
+            'summary' => [
+                'total_gross' => (float) $summary->total_gross,
+                'total_fees'  => (float) $summary->total_fees,
+                'total_net'   => (float) $summary->total_net,
+            ],
+        ]));
     }
 
     private function verifySignature(string $payload, ?string $signatureHeader): bool

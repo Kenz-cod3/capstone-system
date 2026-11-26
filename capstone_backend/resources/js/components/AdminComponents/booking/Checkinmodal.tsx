@@ -135,7 +135,6 @@ export default function CheckInModal({
             cancelText="Cancel"
             centered
             width={460}
-            confirmLoading={submitting}
             okButtonProps={{
                 style: {
                     background: MINT_GREEN,

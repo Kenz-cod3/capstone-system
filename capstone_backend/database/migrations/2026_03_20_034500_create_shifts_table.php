@@ -16,6 +16,10 @@ return new class extends Migration
             $table->string('shift_number')->nullable();
 
             $table->foreignId('opened_by')->constrained('users');
+
+            // Aling drawer ang shift: inn (booking) o restaurant
+            $table->enum('department', ['inn', 'restaurant'])->default('inn');
+
             $table->decimal('starting_cash', 10, 2);
 
             $table->decimal('expected_cash', 10, 2)->nullable();

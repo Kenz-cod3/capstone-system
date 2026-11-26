@@ -5,7 +5,6 @@ import { motion, AnimatePresence } from "framer-motion";
 import api from "@/services/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import {
     Users,
     CalendarDays,
@@ -85,12 +84,30 @@ interface Booking {
     created_at: string;
     booking_status: string;
     total_price?: number;
+    display_total?: number;
+    refunded_amount?: number;
 }
 
 interface RoomStatusItem {
     name: string;
     value: number;
     color: string;
+}
+
+interface ActivityItem {
+    id: number | string;
+    key?: string;
+    type?: string;
+    title?: string;
+    booking_id: number | null;
+    reference?: string | null;
+    old_status?: string | null;
+    new_status: string;
+    note?: string | null;
+    guest?: string | null;
+    rooms?: string | null;
+    staff?: string | null;
+    changed_at: string;
 }
 
 interface OccupancyTrendItem {
@@ -247,6 +264,10 @@ const AnimatedCounter: React.FC<AnimatedCounterProps> = ({
 // UTILITY FUNCTIONS
 // ============================================
 
+// Same status capsule as Cash Collections' StatusBadge
+const badgeBase =
+    "inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold capitalize";
+
 const getStatusColor = (status?: string): string => {
     const colors = {
         confirmed: "bg-emerald-50 text-emerald-700 border-emerald-200",
@@ -327,7 +348,7 @@ const RecentBookingsTable = ({
     isLoading: boolean;
     navigateTo: (path: string) => void;
 }) => (
-    <div className="bg-white rounded-2xl p-5 text-gray-800 shadow-sm border border-gray-200 flex flex-col mb-6">
+    <div className="bg-white rounded-2xl p-5 text-gray-800 shadow-sm border border-gray-200 flex flex-col h-full">
         {/* HEADER */}
         <div className="flex justify-between items-center mb-3">
             <h2 className="text-lg font-semibold">Recent Bookings</h2>
@@ -344,116 +365,229 @@ const RecentBookingsTable = ({
             </Button>
         </div>
 
-        {/* TABLE */}
-        <div className="overflow-x-auto">
+        {/* VERTICAL LIST */}
+        <div
+            onScroll={handleScrollLine}
+            className={`flex-1 min-h-0 overflow-y-auto max-h-[420px] lg:max-h-none pr-2 ${scrollLineClass} ${scrollbarClass}`}
+        >
             {isLoading ? (
                 <div className="text-center py-12 text-gray-400 text-sm">
-                    Loading bookings...
+                    Loading transactions...
                 </div>
             ) : bookings.length === 0 ? (
                 <div className="text-center py-12 text-gray-400 text-sm">
-                    No bookings found
+                    No transactions found
                 </div>
             ) : (
-                <table className="w-full text-sm">
-                    <thead>
-                        <tr className="text-gray-500 text-xs border-b border-gray-100">
-                            <th className="text-left py-3 px-3 font-medium">
-                                Booking ID
-                            </th>
-                            <th className="text-left py-3 px-3 font-medium">
-                                Guest
-                            </th>
-                            <th className="text-left py-3 px-3 font-medium">
-                                Room
-                            </th>
-                            <th className="text-left py-3 px-3 font-medium">
-                                Date
-                            </th>
-                            <th className="text-right py-3 px-3 font-medium">
-                                Amount
-                            </th>
-                            <th className="text-center py-3 px-3 font-medium">
-                                Status
-                            </th>
-                        </tr>
-                    </thead>
-
-                    <tbody className="divide-y divide-gray-50">
-                        <AnimatePresence initial={false}>
-                            {bookings.map((booking: Booking) => (
-                                <motion.tr
-                                    key={booking.id}
-                                    layout
-                                    initial={{ opacity: 0 }}
-                                    animate={{ opacity: 1 }}
-                                    exit={{ opacity: 0 }}
-                                    transition={{ duration: 0.25 }}
-                                    className="hover:bg-gray-50/60 transition-colors duration-200"
-                                >
-                                    {/* ID */}
-                                    <td className="py-3 px-3 font-mono text-gray-500">
-                                        {booking.booking_reference ||
-                                            `#${booking.id}`}
-                                    </td>
-
-                                    {/* GUEST */}
-                                    <td className="py-3 px-3">
-                                        <p className="font-medium text-gray-800">
-                                            {booking.walk_in_guest?.full_name ||
-                                                `${booking.user?.first_name || ""} ${booking.user?.last_name || ""}`.trim() ||
-                                                "Unnamed Guest"}
-                                        </p>
-                                    </td>
-
-                                    {/* ROOM */}
-                                    <td className="py-3 px-3 text-gray-600">
+                <ul className="divide-y divide-gray-100">
+                    <AnimatePresence initial={false}>
+                        {bookings.map((booking: Booking) => (
+                            <motion.li
+                                key={booking.id}
+                                layout
+                                initial={{ opacity: 0 }}
+                                animate={{ opacity: 1 }}
+                                exit={{ opacity: 0 }}
+                                transition={{ duration: 0.25 }}
+                                className="py-3 flex items-center justify-between gap-3"
+                            >
+                                {/* LEFT: GUEST + REF + ROOM */}
+                                <div className="min-w-0">
+                                    <p className="font-medium text-sm text-gray-800 truncate">
+                                        {booking.walk_in_guest?.full_name ||
+                                            `${booking.walk_in_guest?.first_name || ""} ${booking.walk_in_guest?.last_name || ""}`.trim() ||
+                                            `${booking.user?.first_name || ""} ${booking.user?.last_name || ""}`.trim() ||
+                                            "Unnamed Guest"}
+                                    </p>
+                                    <p className="text-xs text-gray-500 truncate">
+                                        {booking.booking_reference || "-"} ·
+                                        Room{" "}
                                         {booking.booked_rooms
                                             ?.map((br) => br.room?.room_number)
                                             .filter(Boolean)
                                             .join(", ") || "-"}
-                                    </td>
+                                    </p>
+                                    <p className="text-[11px] text-gray-400">
+                                        {timeAgo(booking.created_at)}
+                                    </p>
+                                </div>
 
-                                    {/* DATE */}
-                                    <td className="py-3 px-2 text-gray-500">
-                                        {new Date(
-                                            booking.created_at,
-                                        ).toLocaleDateString("en-US", {
-                                            month: "short",
-                                            day: "numeric",
-                                            year: "numeric",
-                                        })}
-                                    </td>
-
-                                    {/* AMOUNT */}
-                                    <td className="py-3 px-3 text-right font-semibold text-gray-700">
+                                {/* RIGHT: TOTAL + BOOKING STATUS */}
+                                <div className="flex flex-col items-end gap-1 shrink-0">
+                                    <span className="text-sm font-semibold text-gray-700">
                                         {formatCurrency(
                                             Number(
-                                                booking.latest_payment
-                                                    ?.amount ?? 0,
+                                                booking.display_total ??
+                                                    booking.total_price ??
+                                                    0,
                                             ),
                                         )}
-                                    </td>
+                                    </span>
+                                    <span
+                                        className={`${badgeBase} ${getStatusColor(
+                                            booking.booking_status,
+                                        )}`}
+                                    >
+                                        {getStatusText(booking.booking_status)}
+                                    </span>
+                                    {Number(booking.refunded_amount ?? 0) >
+                                        0 && (
+                                        <span className="text-[11px] font-medium text-red-600">
+                                            Refunded -
+                                            {formatCurrency(
+                                                Number(booking.refunded_amount),
+                                            )}
+                                        </span>
+                                    )}
+                                </div>
+                            </motion.li>
+                        ))}
+                    </AnimatePresence>
+                </ul>
+            )}
+        </div>
+    </div>
+);
 
-                                    {/* STATUS */}
-                                    <td className="py-3 px-3 text-center">
-                                        <Badge
-                                            className={getStatusColor(
-                                                booking.latest_payment
-                                                    ?.payment_status,
-                                            )}
-                                        >
-                                            {getStatusText(
-                                                booking.latest_payment
-                                                    ?.payment_status,
-                                            )}
-                                        </Badge>
-                                    </td>
-                                </motion.tr>
-                            ))}
-                        </AnimatePresence>
-                    </tbody>
-                </table>
+// Slim, rounded scrollbar (Chrome/Edge/Safari + Firefox)
+const scrollbarClass =
+    "[scrollbar-width:thin] [scrollbar-color:#d1d5db_transparent] " +
+    "[&::-webkit-scrollbar]:w-1.5 " +
+    "[&::-webkit-scrollbar-track]:bg-transparent " +
+    "[&::-webkit-scrollbar-thumb]:rounded-full " +
+    "[&::-webkit-scrollbar-thumb]:bg-gray-200 " +
+    "hover:[&::-webkit-scrollbar-thumb]:bg-gray-300";
+
+// Shows a subtle line under the header once the list is scrolled
+const scrollLineClass =
+    "border-t border-transparent transition-colors duration-200 " +
+    "data-[scrolled=true]:border-gray-200";
+
+const handleScrollLine = (e: React.UIEvent<HTMLDivElement>) => {
+    e.currentTarget.dataset.scrolled = String(e.currentTarget.scrollTop > 0);
+};
+
+const timeAgo = (dateStr?: string): string => {
+    if (!dateStr) return "";
+    const diff = Math.floor((Date.now() - new Date(dateStr).getTime()) / 1000);
+    if (diff < 60) return "Just now";
+    if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+    if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+    return `${Math.floor(diff / 86400)}d ago`;
+};
+
+const ACTIVITY_DOTS: Record<string, string> = {
+    shift_opened: "bg-emerald-500",
+    shift_closed: "bg-gray-400",
+    payment_received: "bg-emerald-500",
+    payment_refunded: "bg-red-500",
+    incident_damaged: "bg-red-500",
+    incident_found: "bg-blue-500",
+    incident_lost: "bg-amber-500",
+    damage_fee_paid: "bg-emerald-500",
+    remittance: "bg-purple-500",
+    pay_in: "bg-emerald-500",
+    pay_out: "bg-rose-500",
+};
+
+const getActivity = (item: ActivityItem) => {
+    // Non-booking activity (shift, payment, incident, remittance, cash in/out)
+    if (item.type && item.type !== "booking") {
+        return {
+            label: item.title || "Activity",
+            dot: ACTIVITY_DOTS[item.type] ?? "bg-gray-400",
+        };
+    }
+
+    const note = (item.note || "").toLowerCase();
+
+    // Same status logs: overdue / extended
+    if (
+        item.old_status === item.new_status &&
+        item.new_status === "checked_in"
+    ) {
+        if (note.includes("overdue"))
+            return { label: "Room overdue", dot: "bg-orange-500" };
+        if (note.includes("extended"))
+            return { label: "Stay extended", dot: "bg-indigo-500" };
+    }
+
+    switch (item.new_status) {
+        case "checked_in":
+            return { label: "Guest checked in", dot: "bg-blue-500" };
+        case "checked_out":
+            return { label: "Guest checked out", dot: "bg-gray-400" };
+        case "cancelled":
+            return { label: "Booking cancelled", dot: "bg-rose-500" };
+        case "refunded":
+            return { label: "Refund processed", dot: "bg-red-500" };
+        case "confirmed":
+            return { label: "Booking confirmed", dot: "bg-emerald-500" };
+        default:
+            return { label: "New booking", dot: "bg-amber-500" };
+    }
+};
+
+const RecentActivityCard = ({ activities }: { activities: ActivityItem[] }) => (
+    <div className="bg-white rounded-2xl p-5 text-gray-800 shadow-sm border border-gray-200 flex flex-col h-full">
+        <h2 className="text-lg font-semibold mb-3">Recent Activity</h2>
+
+        <div
+            onScroll={handleScrollLine}
+            className={`flex-1 min-h-0 overflow-y-auto max-h-[260px] pr-2 ${scrollLineClass} ${scrollbarClass}`}
+        >
+            {activities.length === 0 ? (
+                <div className="text-center py-10 text-gray-400 text-sm">
+                    No recent activity
+                </div>
+            ) : (
+                <ul className="space-y-4">
+                    <AnimatePresence initial={false}>
+                        {activities.map((item) => {
+                            const activity = getActivity(item);
+
+                            return (
+                                <motion.li
+                                    key={item.key ?? item.id}
+                                    layout
+                                    initial={{ opacity: 0, y: -6 }}
+                                    animate={{ opacity: 1, y: 0 }}
+                                    transition={{ duration: 0.25 }}
+                                    className="flex gap-3"
+                                >
+                                    <span
+                                        className={`mt-1.5 h-2 w-2 rounded-full shrink-0 ${activity.dot}`}
+                                    />
+                                    <div className="min-w-0 flex-1">
+                                        <p className="text-sm font-medium text-gray-800">
+                                            {activity.label}
+                                        </p>
+                                        <p className="text-xs text-gray-500 truncate">
+                                            {!item.type ||
+                                            item.type === "booking"
+                                                ? `${item.guest ?? ""} · Room ${item.rooms ?? "-"}`
+                                                : [
+                                                      item.guest,
+                                                      item.rooms,
+                                                      item.note,
+                                                  ]
+                                                      .filter(
+                                                          (v) => v && v !== "-",
+                                                      )
+                                                      .join(" · ")}
+                                        </p>
+                                        <p className="text-[11px] text-gray-400">
+                                            {timeAgo(item.changed_at)}
+                                            {item.staff
+                                                ? ` · by ${item.staff}`
+                                                : ""}
+                                        </p>
+                                    </div>
+                                </motion.li>
+                            );
+                        })}
+                    </AnimatePresence>
+                </ul>
             )}
         </div>
     </div>
@@ -663,7 +797,9 @@ export default function Dashboard() {
     } = useQuery({
         queryKey: ["dashboard-stats"],
         queryFn: async () => {
-            const res = await api.get("/dashboard/stats");
+            const res = await api.get("/dashboard/stats", {
+                params: { _t: Date.now() },
+            });
             return res.data;
         },
 
@@ -711,6 +847,7 @@ export default function Dashboard() {
     // Safe destructuring with fallbacks
     const stats = statsData?.stats;
     const recentBookings = statsData?.recentBookings ?? [];
+    const recentActivity: ActivityItem[] = statsData?.recentActivity ?? [];
     const occupancy = statsData?.occupancy ?? 0;
     const roomStatus = statsData?.roomStatus ?? [];
 
@@ -791,25 +928,32 @@ export default function Dashboard() {
                     >
                         <motion.div
                             variants={itemVariants}
-                            className="lg:col-span-2"
+                            className="lg:col-span-2 flex flex-col gap-2"
                         >
                             <RoomStatusGrid rooms={roomsData || []} />
+                            <div className="grid grid-cols-1 lg:grid-cols-5 gap-2 flex-1">
+                                <div className="lg:col-span-3 flex flex-col">
+                                    <RoomStatusChart data={roomStatus} />
+                                </div>
+                                <div className="lg:col-span-2 flex flex-col">
+                                    <RecentActivityCard
+                                        activities={recentActivity}
+                                    />
+                                </div>
+                            </div>
                         </motion.div>
                         <motion.div
                             variants={itemVariants}
-                            className="lg:col-span-1"
+                            className="lg:col-span-1 relative min-h-[320px]"
                         >
-                            <RoomStatusChart data={roomStatus} />
+                            <div className="lg:absolute lg:inset-0">
+                                <RecentBookingsTable
+                                    bookings={recentBookings}
+                                    isLoading={false}
+                                    navigateTo={navigateTo}
+                                />
+                            </div>
                         </motion.div>
-                    </motion.div>
-
-                    {/* 3. RECENT BOOKINGS */}
-                    <motion.div variants={itemVariants}>
-                        <RecentBookingsTable
-                            bookings={recentBookings}
-                            isLoading={false}
-                            navigateTo={navigateTo}
-                        />
                     </motion.div>
 
                     {/* 4. REVENUE CHART */}
@@ -827,6 +971,7 @@ export default function Dashboard() {
                         <OccupancyTrendChart
                             data={occupancyTrend}
                             yearData={dashboardData?.thisYearTrend ?? []}
+                            role={user?.role ?? "staff"}
                         />
                     </motion.div>
                 </motion.div>

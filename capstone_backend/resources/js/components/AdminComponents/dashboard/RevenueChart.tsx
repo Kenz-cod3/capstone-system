@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import {
     Calendar as CalendarIcon,
@@ -8,6 +8,7 @@ import {
     ChevronLeft,
     ChevronRight,
     X,
+    ArrowLeft,
 } from "lucide-react";
 import { Calendar } from "@/components/ui/calendar";
 import {
@@ -18,7 +19,6 @@ import {
     Tooltip,
     ResponsiveContainer,
     CartesianGrid,
-    Legend,
 } from "recharts";
 import { DateRange } from "react-day-picker";
 import { format, addMonths } from "date-fns";
@@ -42,10 +42,44 @@ type TimeRange =
     | "lastyear"
     | "custom";
 
-//-----HELPER (SAFE NUMBER)----->
+// How the custom range is picked
+type Granularity = "day" | "month" | "year";
+
+const MONTH_LABELS = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+];
+
+// Earliest year selectable in the Year picker
+const MIN_YEAR = 2019;
+
+//-----HELPERS----->
 const toNumber = (val: number | string) => Number(val) || 0;
 
-//-----HELPER FUNCTION TO CALCULATE PERCENTAGE CHANGE BETWEEN TWO PERIODS----->
+// Date -> YYYY-MM-DD (local time)
+const normalizeDate = (date: Date): string => {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+};
+
+// YYYY-MM-DD -> Date (local time, avoids timezone shift)
+const parseLocal = (s: string): Date => {
+    const [y = 1970, m = 1, d = 1] = s.split("-").map(Number);
+    return new Date(y, m - 1, d);
+};
+
 const calculatePeriodChange = (
     currentData: ChartData[],
     previousData: ChartData[],
@@ -80,7 +114,6 @@ const calculateExpensesChange = (
     return ((currentTotal - previousTotal) / previousTotal) * 100;
 };
 
-//-----SPLIT DATA INTO TWO EQUAL HALVES FOR COMPARISON----->
 const splitDataIntoPeriods = (data: ChartData[]) => {
     const midPoint = Math.floor(data.length / 2);
     const previousPeriod = data.slice(0, midPoint);
@@ -88,20 +121,181 @@ const splitDataIntoPeriods = (data: ChartData[]) => {
     return { previousPeriod, currentPeriod };
 };
 
-//-----GENERATE DATE RANGE FUNCTION----->
 const generateDateRange = (startDate: Date, endDate: Date): string[] => {
     const dates: string[] = [];
     const currentDate = new Date(startDate);
 
     while (currentDate <= endDate) {
-        const year = currentDate.getFullYear();
-        const month = String(currentDate.getMonth() + 1).padStart(2, "0");
-        const day = String(currentDate.getDate()).padStart(2, "0");
-        dates.push(`${year}-${month}-${day}`);
+        dates.push(normalizeDate(currentDate));
         currentDate.setDate(currentDate.getDate() + 1);
     }
 
     return dates;
+};
+
+// Sum daily rows into months or years
+const aggregateByPeriod = (
+    src: ChartData[],
+    from: Date,
+    to: Date,
+    granularity: "month" | "year",
+): ChartData[] => {
+    const fromStr = normalizeDate(from);
+    const toStr = normalizeDate(to);
+    const map = new Map<string, ChartData>();
+
+    // Seed every period in the range with zeros so no gaps appear
+    const cursor =
+        granularity === "month"
+            ? new Date(from.getFullYear(), from.getMonth(), 1)
+            : new Date(from.getFullYear(), 0, 1);
+
+    while (cursor <= to) {
+        const key =
+            granularity === "month"
+                ? normalizeDate(cursor).slice(0, 7)
+                : String(cursor.getFullYear());
+
+        map.set(key, {
+            name:
+                granularity === "month"
+                    ? format(cursor, "MMM yyyy")
+                    : String(cursor.getFullYear()),
+            date: normalizeDate(cursor),
+            revenue: 0,
+            expenses: 0,
+            profit: 0,
+        });
+
+        if (granularity === "month") {
+            cursor.setMonth(cursor.getMonth() + 1);
+        } else {
+            cursor.setFullYear(cursor.getFullYear() + 1);
+        }
+    }
+
+    // Add up the daily rows
+    src.forEach((item) => {
+        if (!item.date || item.date < fromStr || item.date > toStr) return;
+        const key =
+            granularity === "month"
+                ? item.date.slice(0, 7)
+                : item.date.slice(0, 4);
+        const bucket = map.get(key);
+        if (!bucket) return;
+        bucket.revenue += toNumber(item.revenue);
+        bucket.expenses += toNumber(item.expenses);
+        bucket.profit += toNumber(item.profit);
+    });
+
+    return Array.from(map.values());
+};
+
+//-----SHARED MODAL FRAME----->
+const ModalFrame = ({
+    title,
+    subtitle,
+    onClose,
+    onBack,
+    children,
+    footer,
+    maxWidth = "max-w-md",
+}: {
+    title: string;
+    subtitle?: React.ReactNode;
+    onClose: () => void;
+    onBack?: () => void;
+    children: React.ReactNode;
+    footer?: React.ReactNode;
+    maxWidth?: string;
+}) => (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+        <div
+            className={`bg-white rounded-xl border border-gray-200 shadow-lg w-full ${maxWidth} overflow-hidden`}
+        >
+            <div className="flex items-start justify-between px-5 pt-5 pb-3">
+                <div className="flex items-start gap-2">
+                    {onBack && (
+                        <button
+                            onClick={onBack}
+                            className="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors"
+                            title="Back"
+                        >
+                            <ArrowLeft className="h-4 w-4" />
+                        </button>
+                    )}
+                    <div>
+                        <p className="text-sm font-medium text-gray-900">
+                            {title}
+                        </p>
+                        {subtitle && (
+                            <div className="text-xs mt-0.5">{subtitle}</div>
+                        )}
+                    </div>
+                </div>
+                <button
+                    onClick={onClose}
+                    className="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors"
+                >
+                    <X className="h-4 w-4" />
+                </button>
+            </div>
+            {children}
+            {footer}
+        </div>
+    </div>
+);
+
+//-----STEP 1: CHOOSE DAY / MONTH / YEAR----->
+const GranularityChooser = ({
+    onChoose,
+    onClose,
+}: {
+    onChoose: (g: Granularity) => void;
+    onClose: () => void;
+}) => {
+    const options: { value: Granularity; label: string; desc: string }[] = [
+        {
+            value: "day",
+            label: "Day",
+            desc: "Pick an exact start and end date",
+        },
+        {
+            value: "month",
+            label: "Month",
+            desc: "Pick a start and end month (shown per day)",
+        },
+        {
+            value: "year",
+            label: "Year",
+            desc: `Pick a start and end year (from ${MIN_YEAR})`,
+        },
+    ];
+
+    return (
+        <ModalFrame
+            title="Custom Range"
+            subtitle={<span className="text-gray-400">View data by…</span>}
+            onClose={onClose}
+        >
+            <div className="px-5 pb-5 pt-2 grid grid-cols-1 gap-2">
+                {options.map((opt) => (
+                    <button
+                        key={opt.value}
+                        onClick={() => onChoose(opt.value)}
+                        className="text-left px-4 py-3 rounded-lg border border-gray-200 hover:border-emerald-300 hover:bg-emerald-50 transition-colors"
+                    >
+                        <p className="text-sm font-semibold text-gray-800">
+                            {opt.label}
+                        </p>
+                        <p className="text-xs text-gray-400 mt-0.5">
+                            {opt.desc}
+                        </p>
+                    </button>
+                ))}
+            </div>
+        </ModalFrame>
+    );
 };
 
 //-----MONTH CAPTION COMPONENT----->
@@ -139,14 +333,16 @@ const MonthCaption = ({
     </div>
 );
 
-//-----RANGE PICKER COMPONENT----->
+//-----DAY RANGE PICKER----->
 const RangePicker = ({
     onSelect,
     onClose,
+    onBack,
     initialRange,
 }: {
     onSelect: (from: Date, to: Date) => void;
     onClose: () => void;
+    onBack?: () => void;
     initialRange: { from: Date | null; to: Date | null };
 }) => {
     const [dateRange, setDateRange] = useState<DateRange | undefined>({
@@ -274,20 +470,31 @@ const RangePicker = ({
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
             <div className="bg-white rounded-xl border border-gray-200 shadow-lg w-full max-w-2xl overflow-hidden">
                 <div className="flex items-start justify-between px-5 pt-5 pb-3">
-                    <div>
-                        <p className="text-sm font-medium text-gray-900">
-                            Select Date Range
-                        </p>
-                        {dateRange?.from && dateRange?.to ? (
-                            <p className="text-xs text-emerald-600 mt-0.5 font-medium">
-                                {format(dateRange.from, "MMM d, yyyy")} –{" "}
-                                {format(dateRange.to, "MMM d, yyyy")}
-                            </p>
-                        ) : (
-                            <p className="text-xs text-gray-400 mt-0.5">
-                                Choose start and end dates
-                            </p>
+                    <div className="flex items-start gap-2">
+                        {onBack && (
+                            <button
+                                onClick={onBack}
+                                className="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors"
+                                title="Back"
+                            >
+                                <ArrowLeft className="h-4 w-4" />
+                            </button>
                         )}
+                        <div>
+                            <p className="text-sm font-medium text-gray-900">
+                                Select Date Range (Day)
+                            </p>
+                            {dateRange?.from && dateRange?.to ? (
+                                <p className="text-xs text-emerald-600 mt-0.5 font-medium">
+                                    {format(dateRange.from, "MMM d, yyyy")} –{" "}
+                                    {format(dateRange.to, "MMM d, yyyy")}
+                                </p>
+                            ) : (
+                                <p className="text-xs text-gray-400 mt-0.5">
+                                    Choose start and end dates
+                                </p>
+                            )}
+                        </div>
                     </div>
                     <button
                         onClick={onClose}
@@ -462,6 +669,198 @@ const RangePicker = ({
     );
 };
 
+//-----MONTH / YEAR RANGE PICKER----->
+const PeriodPicker = ({
+    mode,
+    onSelect,
+    onClose,
+    onBack,
+}: {
+    mode: "month" | "year";
+    onSelect: (from: Date, to: Date) => void;
+    onClose: () => void;
+    onBack: () => void;
+}) => {
+    const now = new Date();
+    const currentYear = now.getFullYear();
+    const currentMonthKey = currentYear * 12 + now.getMonth();
+
+    // month mode: which year is shown
+    const [viewYear, setViewYear] = useState(currentYear);
+
+    // month mode key = year*12 + monthIndex, year mode key = the year itself
+    const [start, setStart] = useState<number | null>(null);
+    const [end, setEnd] = useState<number | null>(null);
+
+    const items =
+        mode === "month"
+            ? MONTH_LABELS.map((label, i) => ({
+                  key: viewYear * 12 + i,
+                  label,
+              }))
+            : // Year mode: every year from MIN_YEAR up to the current year
+              Array.from(
+                  { length: Math.max(currentYear - MIN_YEAR + 1, 1) },
+                  (_, i) => ({
+                      key: MIN_YEAR + i,
+                      label: String(MIN_YEAR + i),
+                  }),
+              );
+
+    const maxKey = mode === "month" ? currentMonthKey : currentYear;
+    const effectiveEnd = end ?? start;
+
+    const handleClick = (key: number) => {
+        if (key > maxKey) return;
+
+        // first click, or starting a new selection
+        if (start === null || end !== null) {
+            setStart(key);
+            setEnd(null);
+            return;
+        }
+        // second click
+        if (key < start) {
+            setEnd(start);
+            setStart(key);
+        } else {
+            setEnd(key);
+        }
+    };
+
+    const isInRange = (key: number) =>
+        start !== null &&
+        effectiveEnd !== null &&
+        key >= start &&
+        key <= effectiveEnd;
+
+    const isEdge = (key: number) => key === start || key === effectiveEnd;
+
+    const toDates = (): { from: Date; to: Date } | null => {
+        if (start === null || effectiveEnd === null) return null;
+        if (mode === "month") {
+            return {
+                from: new Date(Math.floor(start / 12), start % 12, 1),
+                to: new Date(
+                    Math.floor(effectiveEnd / 12),
+                    (effectiveEnd % 12) + 1,
+                    0,
+                ),
+            };
+        }
+        return {
+            from: new Date(start, 0, 1),
+            to: new Date(effectiveEnd, 11, 31),
+        };
+    };
+
+    const dates = toDates();
+
+    const summary = dates
+        ? mode === "month"
+            ? `${format(dates.from, "MMM yyyy")} – ${format(dates.to, "MMM yyyy")}`
+            : `${dates.from.getFullYear()} – ${dates.to.getFullYear()}`
+        : null;
+
+    const handleConfirm = () => {
+        if (dates) onSelect(dates.from, dates.to);
+    };
+
+    const canGoNext = viewYear < currentYear;
+
+    return (
+        <ModalFrame
+            title={
+                mode === "month" ? "Select Month Range" : "Select Year Range"
+            }
+            subtitle={
+                summary ? (
+                    <span className="text-emerald-600 font-medium">
+                        {summary}
+                    </span>
+                ) : (
+                    <span className="text-gray-400">
+                        Click a start and an end {mode}
+                    </span>
+                )
+            }
+            onClose={onClose}
+            onBack={onBack}
+            footer={
+                <div className="flex gap-2 px-5 py-4 bg-gray-50 border-t border-gray-100">
+                    <Button
+                        variant="outline"
+                        onClick={onClose}
+                        className="flex-1 h-9 text-sm border-gray-200 text-gray-600 hover:bg-gray-100"
+                    >
+                        Cancel
+                    </Button>
+                    <Button
+                        onClick={handleConfirm}
+                        disabled={!dates}
+                        className="flex-1 h-9 text-sm bg-emerald-500 hover:bg-emerald-600 text-white disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                        Apply Range
+                    </Button>
+                </div>
+            }
+        >
+            <div className="px-5 py-3">
+                {/* Year navigation only for month mode */}
+                {mode === "month" && (
+                    <div className="flex items-center justify-between mb-3">
+                        <button
+                            onClick={() => setViewYear(viewYear - 1)}
+                            className="h-7 w-7 hover:bg-emerald-50 rounded-md flex items-center justify-center border border-gray-200 hover:border-emerald-200 transition-colors"
+                        >
+                            <ChevronLeft className="h-4 w-4 text-gray-500" />
+                        </button>
+                        <span className="text-sm font-medium text-gray-800">
+                            {viewYear}
+                        </span>
+                        <button
+                            onClick={() => setViewYear(viewYear + 1)}
+                            disabled={!canGoNext}
+                            className="h-7 w-7 hover:bg-emerald-50 rounded-md flex items-center justify-center border border-gray-200 hover:border-emerald-200 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                        >
+                            <ChevronRight className="h-4 w-4 text-gray-500" />
+                        </button>
+                    </div>
+                )}
+
+                <div className="grid grid-cols-3 gap-2">
+                    {items.map(({ key, label }) => {
+                        const disabled = key > maxKey;
+                        const inRange = isInRange(key);
+                        const edge = isEdge(key);
+
+                        return (
+                            <button
+                                key={key}
+                                disabled={disabled}
+                                onClick={() => handleClick(key)}
+                                className={[
+                                    "py-2.5 text-sm rounded-lg border transition-colors",
+                                    edge
+                                        ? "bg-emerald-500 text-white border-emerald-500 font-semibold"
+                                        : inRange
+                                          ? "bg-emerald-100 text-emerald-900 border-emerald-200"
+                                          : "bg-white text-gray-700 border-gray-200 hover:bg-emerald-50 hover:border-emerald-300",
+                                    disabled
+                                        ? "opacity-30 cursor-not-allowed hover:bg-white hover:border-gray-200"
+                                        : "",
+                                ].join(" ")}
+                            >
+                                {label}
+                            </button>
+                        );
+                    })}
+                </div>
+            </div>
+        </ModalFrame>
+    );
+};
+
 //-----DROPDOWN MENU COMPONENT----->
 const DropdownMenu = ({
     options,
@@ -478,10 +877,10 @@ const DropdownMenu = ({
     return (
         <div className="relative">
             <Button
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 onClick={() => setIsOpen(!isOpen)}
-                className="gap-1 text-gray-500 text-xs hover:text-gray-700"
+                className="gap-1.5 h-8 px-3 rounded-lg border !border-gray-200 bg-white text-gray-600 text-xs shadow-sm hover:bg-gray-50 hover:!border-gray-300 hover:text-gray-800 hover:shadow transition-all"
             >
                 <CalendarIcon className="h-3.5 w-3.5" />
                 {selectedOption?.label}
@@ -577,22 +976,27 @@ export default function RevenueChart({
     lastYearData,
     role = "admin",
 }: RevenueChartProps) {
-    const [activeRange, setActiveRange] = useState<TimeRange>(
-        role === "staff" ? "last7days" : "last7days",
-    );
+    const [activeRange, setActiveRange] = useState<TimeRange>("last7days");
     const [showCalendar, setShowCalendar] = useState(false);
+
+    // Which picker step is open. null = the Day/Month/Year chooser
+    const [pickerGranularity, setPickerGranularity] =
+        useState<Granularity | null>(null);
+
     const [customRange, setCustomRange] = useState<{
         from: Date | null;
         to: Date | null;
+        granularity: Granularity;
     }>({
         from: null,
         to: null,
+        granularity: "day",
     });
+
     const [fetchedRangeData, setFetchedRangeData] = useState<
         ChartData[] | undefined
     >(undefined);
     const [isLoadingRange, setIsLoadingRange] = useState(false);
-    const chartContainerRef = useRef<HTMLDivElement>(null);
 
     const currentYear = new Date().getFullYear();
     const lastYear = currentYear - 1;
@@ -600,8 +1004,8 @@ export default function RevenueChart({
     const rangeOptions = [
         {
             value: "last7days" as const,
-            label: "Last 7 Days",
-            subtext: "daily trend",
+            label: "Daily Trend",
+            subtext: "last 7 days",
         },
         {
             value: "last30days" as const,
@@ -626,13 +1030,22 @@ export default function RevenueChart({
         {
             value: "custom" as const,
             label: "Custom Range",
-            subtext: "select dates",
+            subtext: "day, month or year",
         },
     ];
 
     const getRangeSubtext = (range: TimeRange): string => {
         const option = rangeOptions.find((opt) => opt.value === range);
+        if (range === "last7days") {
+            return "Daily trend · last 7 days";
+        }
         if (range === "custom" && customRange.from && customRange.to) {
+            if (customRange.granularity === "month") {
+                return `${format(customRange.from, "MMM yyyy")} - ${format(customRange.to, "MMM yyyy")}`;
+            }
+            if (customRange.granularity === "year") {
+                return `${customRange.from.getFullYear()} - ${customRange.to.getFullYear()}`;
+            }
             return `${format(customRange.from, "MMM d, yyyy")} - ${format(customRange.to, "MMM d, yyyy")}`;
         }
         if (range === "thismonth") {
@@ -647,15 +1060,8 @@ export default function RevenueChart({
         return option?.subtext || "";
     };
 
-    // Helper function to normalize date to YYYY-MM-DD
-    const normalizeDate = (date: Date): string => {
-        const year = date.getFullYear();
-        const month = String(date.getMonth() + 1).padStart(2, "0");
-        const day = String(date.getDate()).padStart(2, "0");
-        return `${year}-${month}-${day}`;
-    };
-
-    // Fetch daily revenue/expenses/profit para sa napiling custom date range
+    // Fetch daily data for the chosen custom range
+    // (year ranges are fetched daily too, then summed per month on the frontend)
     useEffect(() => {
         if (activeRange !== "custom" || !customRange.from || !customRange.to)
             return;
@@ -775,7 +1181,7 @@ export default function RevenueChart({
                     const startDateStr = normalizeDate(customFrom);
                     const endDateStr = normalizeDate(customTo);
 
-                    let filtered = data.filter((item: ChartData) => {
+                    const filtered = data.filter((item: ChartData) => {
                         if (!item.date) return false;
                         return (
                             item.date >= startDateStr && item.date <= endDateStr
@@ -792,22 +1198,18 @@ export default function RevenueChart({
                         dataMap.set(item.date, item);
                     });
 
-                    const completeData = allDatesInRange.map((date) => {
+                    return allDatesInRange.map((date) => {
                         if (dataMap.has(date)) {
                             return { ...dataMap.get(date) };
-                        } else {
-                            const dateObj = new Date(date);
-                            return {
-                                name: format(dateObj, "MMM d"),
-                                date: date,
-                                revenue: 0,
-                                expenses: 0,
-                                profit: 0,
-                            };
                         }
+                        return {
+                            name: format(parseLocal(date), "MMM d"),
+                            date: date,
+                            revenue: 0,
+                            expenses: 0,
+                            profit: 0,
+                        };
                     });
-
-                    return completeData;
                 }
                 return [];
             default:
@@ -820,12 +1222,32 @@ export default function RevenueChart({
 
         if (activeRange === "custom") {
             const src = fetchedRangeData ?? customRangeData ?? data;
-            filtered = filterDataByRange(
-                src,
-                "custom",
-                customRange.from || undefined,
-                customRange.to || undefined,
-            );
+
+            if (
+                customRange.from &&
+                customRange.to &&
+                customRange.granularity === "year"
+            ) {
+                // Year: one point per month.
+                // Cap at today so future months don't show as empty zeros.
+                const today = new Date();
+                const cappedTo = customRange.to > today ? today : customRange.to;
+
+                filtered = aggregateByPeriod(
+                    src,
+                    customRange.from,
+                    cappedTo,
+                    "month",
+                );
+            } else {
+                // Day AND Month: one point per day
+                filtered = filterDataByRange(
+                    src,
+                    "custom",
+                    customRange.from || undefined,
+                    customRange.to || undefined,
+                );
+            }
         } else if (activeRange === "thisyear") {
             filtered = filterDataByRange(data, "thisyear");
         } else if (activeRange === "lastyear") {
@@ -869,7 +1291,6 @@ export default function RevenueChart({
         customRange,
     ]);
 
-    // Split data into two halves for proper comparison
     const { previousPeriod, currentPeriod } = useMemo(() => {
         if (displayData.length === 0) {
             return { previousPeriod: [], currentPeriod: [] };
@@ -877,7 +1298,6 @@ export default function RevenueChart({
         return splitDataIntoPeriods(displayData);
     }, [displayData]);
 
-    // Calculate changes using period totals instead of first/last points
     const revenueChange = calculatePeriodChange(currentPeriod, previousPeriod);
     const expensesChange = calculateExpensesChange(
         currentPeriod,
@@ -908,74 +1328,56 @@ export default function RevenueChart({
             setShowCalendar(false);
             onRangeChange?.(range);
         } else {
+            // Always start at the Day / Month / Year chooser
+            setPickerGranularity(null);
             setShowCalendar(true);
         }
     };
 
-    const handleCustomDateSelect = (from: Date, to: Date) => {
-        setCustomRange({ from, to });
-        onRangeChange?.("custom", { from, to });
+    const handleCustomDateSelect = (
+        from: Date,
+        to: Date,
+        granularity: Granularity,
+    ) => {
+        // Month ranges are shown per day, so don't go past today
+        // (avoids a long tail of empty future days)
+        const today = new Date();
+        today.setHours(23, 59, 59, 999);
+        const finalTo = granularity === "month" && to > today ? today : to;
+
+        setCustomRange({ from, to: finalTo, granularity });
+        onRangeChange?.("custom", { from, to: finalTo });
         setShowCalendar(false);
+        setPickerGranularity(null);
     };
 
-    // Calculate dynamic tick interval and angle based on data length
-    const getXAxisProps = () => {
-        const dataLength = displayData.length;
-
-        if (activeRange === "custom" && dataLength > 15) {
-            return {
-                interval: 0, // Changed from Math.floor(dataLength / 10) to 0 to show every day
-                angle: -45,
-                height: 80,
-                fontSize: 10,
-            };
+    const handleCloseCalendar = () => {
+        setShowCalendar(false);
+        setPickerGranularity(null);
+        // if nothing was applied yet, go back to the default view
+        if (!customRange.from || !customRange.to) {
+            setActiveRange("last7days");
+        } else {
+            setActiveRange("custom");
         }
-
-        if (
-            activeRange === "last30days" ||
-            (activeRange === "custom" && dataLength > 10)
-        ) {
-            return {
-                interval: 0, // Changed from Math.floor(dataLength / 8) to 0 to show every day
-                angle: -40,
-                height: 70,
-                fontSize: 10,
-            };
-        }
-
-        if (activeRange === "thisyear" || activeRange === "lastyear") {
-            return {
-                interval: 0,
-                angle: -35,
-                height: 60,
-                fontSize: 11,
-            };
-        }
-
-        return {
-            interval: 0,
-            angle: -35,
-            height: 60,
-            fontSize: 11,
-        };
     };
 
-    const xAxisProps = getXAxisProps();
+    // Only Year ranges are shown per month now (Month ranges are per day)
+    const isMonthlyView =
+        activeRange === "custom" && customRange.granularity === "year";
 
-    // Format X-axis labels based on active range
-    const formatXAxisLabel = (value: string, index: number) => {
-        const date = new Date(value);
+    // Chart always fits the card (no horizontal scroll).
+    // Recharts skips labels that would overlap (minTickGap), like shadcn charts.
+    // Dots are hidden when there are many points so the lines stay clean.
+    const showDots = displayData.length <= 31;
+
+    const formatXAxisLabel = (value: string) => {
+        const date = parseLocal(value);
 
         if (activeRange === "last7days") {
             return date.toLocaleDateString("en-US", { weekday: "short" });
         }
-        if (activeRange === "last30days") {
-            return date.toLocaleDateString("en-US", {
-                month: "short",
-                day: "numeric",
-            });
-        }
-        if (activeRange === "thismonth") {
+        if (activeRange === "last30days" || activeRange === "thismonth") {
             return date.toLocaleDateString("en-US", {
                 month: "short",
                 day: "numeric",
@@ -984,38 +1386,27 @@ export default function RevenueChart({
         if (activeRange === "thisyear" || activeRange === "lastyear") {
             return date.toLocaleDateString("en-US", {
                 month: "short",
-                year: "numeric",
             });
         }
         if (activeRange === "custom") {
-            // For custom range, show month/day
-            // If the range spans multiple years, also show the year
-            const firstDateItem = displayData[0];
-            const lastDateItem = displayData[displayData.length - 1];
-            const firstDate = firstDateItem?.date
-                ? new Date(firstDateItem.date)
+            const firstItem = displayData[0];
+            const lastItem = displayData[displayData.length - 1];
+            const firstDate = firstItem?.date
+                ? parseLocal(firstItem.date)
                 : null;
-            const lastDate = lastDateItem?.date
-                ? new Date(lastDateItem.date)
-                : null;
+            const lastDate = lastItem?.date ? parseLocal(lastItem.date) : null;
+            const spansYears =
+                !!firstDate &&
+                !!lastDate &&
+                firstDate.getFullYear() !== lastDate.getFullYear();
 
-            // Check if range spans multiple years
-            if (
-                firstDate &&
-                lastDate &&
-                firstDate.getFullYear() !== lastDate.getFullYear()
-            ) {
-                return date.toLocaleDateString("en-US", {
-                    month: "short",
-                    day: "numeric",
-                    year: "numeric",
-                });
+            // Year: short month name (add the year only if it spans years)
+            if (customRange.granularity === "year") {
+                return format(date, spansYears ? "MMM yyyy" : "MMM");
             }
-            // For single year range, just show month and day
-            return date.toLocaleDateString("en-US", {
-                month: "short",
-                day: "numeric",
-            });
+
+            // Day / Month: one label per day, add the year if it spans years
+            return format(date, spansYears ? "MMM d, yyyy" : "MMM d");
         }
         return date.toLocaleDateString("en-US", {
             month: "short",
@@ -1043,19 +1434,54 @@ export default function RevenueChart({
                         onChange={handleRangeChange}
                     />
                 ) : (
-                    <span className="text-xs text-gray-400">Last 7 Days</span>
+                    <span className="text-xs text-gray-400">Daily Trend</span>
                 )}
             </div>
 
+            {/* Step 1 chooser -> Step 2 picker */}
             {role === "admin" && showCalendar && (
-                <RangePicker
-                    onSelect={handleCustomDateSelect}
-                    onClose={() => {
-                        setShowCalendar(false);
-                        setActiveRange("last7days");
-                    }}
-                    initialRange={customRange}
-                />
+                <>
+                    {pickerGranularity === null && (
+                        <GranularityChooser
+                            onChoose={setPickerGranularity}
+                            onClose={handleCloseCalendar}
+                        />
+                    )}
+
+                    {pickerGranularity === "day" && (
+                        <RangePicker
+                            onSelect={(from, to) =>
+                                handleCustomDateSelect(from, to, "day")
+                            }
+                            onClose={handleCloseCalendar}
+                            onBack={() => setPickerGranularity(null)}
+                            initialRange={
+                                customRange.granularity === "day"
+                                    ? {
+                                          from: customRange.from,
+                                          to: customRange.to,
+                                      }
+                                    : { from: null, to: null }
+                            }
+                        />
+                    )}
+
+                    {(pickerGranularity === "month" ||
+                        pickerGranularity === "year") && (
+                        <PeriodPicker
+                            mode={pickerGranularity}
+                            onSelect={(from, to) =>
+                                handleCustomDateSelect(
+                                    from,
+                                    to,
+                                    pickerGranularity,
+                                )
+                            }
+                            onClose={handleCloseCalendar}
+                            onBack={() => setPickerGranularity(null)}
+                        />
+                    )}
+                </>
             )}
 
             <div className="grid grid-cols-3 gap-4 mb-6 pb-4 border-b border-gray-100">
@@ -1075,6 +1501,9 @@ export default function RevenueChart({
                             {revenueChange.toFixed(1)}%
                         </span>
                     </div>
+                    <p className="text-[10px] text-gray-400 mt-0.5">
+                        vs previous half of range
+                    </p>
                 </div>
 
                 <div>
@@ -1093,6 +1522,9 @@ export default function RevenueChart({
                             {expensesChange.toFixed(1)}%
                         </span>
                     </div>
+                    <p className="text-[10px] text-gray-400 mt-0.5">
+                        vs previous half of range
+                    </p>
                 </div>
 
                 <div>
@@ -1112,140 +1544,128 @@ export default function RevenueChart({
                 </div>
             </div>
 
-            {/* Horizontal scrollable chart container */}
-            <div
-                ref={chartContainerRef}
-                className="w-full overflow-x-auto overflow-y-hidden"
-                style={{
-                    minHeight: "420px",
-                    scrollbarWidth: "thin",
-                    scrollbarColor: "#cbd5e1 #f1f5f9",
-                }}
-            >
-                <div
-                    style={{
-                        width:
-                            activeRange === "custom" && displayData.length > 15
-                                ? `${Math.max(800, displayData.length * 45)}px`
-                                : "100%",
-                        minWidth: "100%",
-                        height: "380px",
-                    }}
-                >
-                    <ResponsiveContainer width="100%" height="100%">
-                        <LineChart
-                            data={displayData}
-                            margin={{
-                                top: 10,
-                                right: 30,
-                                left: 10,
-                                bottom: 10,
+            {/* Chart: always fits the card, no scrolling */}
+            <div className="w-full" style={{ height: "380px" }}>
+                <ResponsiveContainer width="100%" height="100%">
+                    <LineChart
+                        data={displayData}
+                        margin={{
+                            top: 10,
+                            right: 12,
+                            left: 4,
+                            bottom: 0,
+                        }}
+                    >
+                        <CartesianGrid
+                            strokeDasharray="3 3"
+                            stroke="#f1f5f9"
+                            vertical={false}
+                        />
+                        <XAxis
+                            dataKey="date"
+                            tickFormatter={formatXAxisLabel}
+                            stroke="#9ca3af"
+                            fontSize={11}
+                            tickLine={false}
+                            axisLine={false}
+                            angle={-35}
+                            textAnchor="end"
+                            height={60}
+                            tickMargin={8}
+                            minTickGap={isMonthlyView ? 8 : 12}
+                            interval="preserveStartEnd"
+                        />
+                        <YAxis
+                            stroke="#9ca3af"
+                            fontSize={11}
+                            tickLine={false}
+                            axisLine={false}
+                            tickMargin={8}
+                            tickFormatter={(value) =>
+                                `₱${value.toLocaleString()}`
+                            }
+                            width={80}
+                        />
+                        <Tooltip
+                            cursor={{
+                                stroke: "#cbd5e1",
+                                strokeWidth: 1,
+                                strokeDasharray: "3 3",
                             }}
-                        >
-                            <CartesianGrid
-                                strokeDasharray="3 3"
-                                stroke="#f1f5f9"
-                                vertical={false}
-                            />
-                            <XAxis
-                                dataKey="date"
-                                tickFormatter={formatXAxisLabel}
-                                stroke="#9ca3af"
-                                fontSize={xAxisProps.fontSize}
-                                tickLine={false}
-                                axisLine={false}
-                                interval={xAxisProps.interval}
-                                angle={xAxisProps.angle}
-                                textAnchor="end"
-                                height={xAxisProps.height}
-                                dy={5}
-                            />
-                            <YAxis
-                                stroke="#9ca3af"
-                                fontSize={11}
-                                tickLine={false}
-                                axisLine={false}
-                                tickFormatter={(value) =>
-                                    `₱${value.toLocaleString()}`
+                            formatter={(value: any, name: any) => [
+                                `₱${Number(value)?.toLocaleString() || 0}`,
+                                name
+                                    ? name.charAt(0).toUpperCase() +
+                                      name.slice(1)
+                                    : "",
+                            ]}
+                            labelFormatter={(label) => {
+                                const date = parseLocal(String(label));
+                                if (
+                                    activeRange === "thisyear" ||
+                                    activeRange === "lastyear" ||
+                                    isMonthlyView
+                                ) {
+                                    return format(date, "MMM yyyy");
                                 }
-                                width={80}
-                            />
-                            <Tooltip
-                                formatter={(value: any, name: any) => [
-                                    `₱${Number(value)?.toLocaleString() || 0}`,
-                                    name
-                                        ? name.charAt(0).toUpperCase() +
-                                          name.slice(1)
-                                        : "",
-                                ]}
-                                labelFormatter={(label) => {
-                                    const date = new Date(label);
-                                    if (
-                                        activeRange === "thisyear" ||
-                                        activeRange === "lastyear"
-                                    ) {
-                                        return format(date, "MMMM yyyy");
-                                    }
-                                    return format(date, "MMM d, yyyy");
-                                }}
-                                contentStyle={{
-                                    backgroundColor: "#ffffff",
-                                    border: "1px solid #e5e7eb",
-                                    borderRadius: "6px",
-                                    fontSize: "12px",
-                                }}
-                                labelStyle={{ color: "#374151" }}
-                            />
-                            {/* REMOVED Legend from here - moving to bottom */}
-                            <Line
-                                type="monotone"
-                                dataKey="revenue"
-                                name="Revenue"
-                                stroke="#10b981"
-                                strokeWidth={2}
-                                dot={{ r: 3, fill: "#10b981", strokeWidth: 0 }}
-                                activeDot={{ r: 5, strokeWidth: 0 }}
-                                connectNulls={true}
-                            />
-                            <Line
-                                type="monotone"
-                                dataKey="expenses"
-                                name="Expenses"
-                                stroke="#ef4444"
-                                strokeWidth={2}
-                                dot={{ r: 3, fill: "#ef4444", strokeWidth: 0 }}
-                                activeDot={{ r: 5, strokeWidth: 0 }}
-                                connectNulls={true}
-                            />
-                            <Line
-                                type="monotone"
-                                dataKey="profit"
-                                name="Profit"
-                                stroke="#3b82f6"
-                                strokeWidth={2}
-                                dot={{ r: 3, fill: "#3b82f6", strokeWidth: 0 }}
-                                activeDot={{ r: 5, strokeWidth: 0 }}
-                                connectNulls={true}
-                            />
-                        </LineChart>
-                    </ResponsiveContainer>
-                </div>
+                                return format(date, "MMM d, yyyy");
+                            }}
+                            contentStyle={{
+                                backgroundColor: "#ffffff",
+                                border: "1px solid #e5e7eb",
+                                borderRadius: "8px",
+                                fontSize: "12px",
+                                boxShadow: "0 4px 12px rgba(0,0,0,0.08)",
+                            }}
+                            labelStyle={{ color: "#374151", fontWeight: 500 }}
+                        />
+                        <Line
+                            type="monotone"
+                            dataKey="revenue"
+                            name="Revenue"
+                            stroke="#10b981"
+                            strokeWidth={2}
+                            dot={
+                                showDots
+                                    ? { r: 3, fill: "#10b981", strokeWidth: 0 }
+                                    : false
+                            }
+                            activeDot={{ r: 5, strokeWidth: 0 }}
+                            connectNulls={true}
+                        />
+                        <Line
+                            type="monotone"
+                            dataKey="expenses"
+                            name="Expenses"
+                            stroke="#ef4444"
+                            strokeWidth={2}
+                            dot={
+                                showDots
+                                    ? { r: 3, fill: "#ef4444", strokeWidth: 0 }
+                                    : false
+                            }
+                            activeDot={{ r: 5, strokeWidth: 0 }}
+                            connectNulls={true}
+                        />
+                        <Line
+                            type="monotone"
+                            dataKey="profit"
+                            name="Profit"
+                            stroke="#3b82f6"
+                            strokeWidth={2}
+                            dot={
+                                showDots
+                                    ? { r: 3, fill: "#3b82f6", strokeWidth: 0 }
+                                    : false
+                            }
+                            activeDot={{ r: 5, strokeWidth: 0 }}
+                            connectNulls={true}
+                        />
+                    </LineChart>
+                </ResponsiveContainer>
             </div>
 
-            {/* Custom Legend at Bottom */}
             <CustomLegend />
-
-            {/* Horizontal scroll indicator for custom range with many days */}
-            {activeRange === "custom" && displayData.length > 15 && (
-                <div className="text-center mt-2">
-                    <p className="text-xs text-gray-400">
-                        ← Scroll horizontally to see more data →
-                        <span className="inline-block ml-2 text-emerald-500">
-                            ({displayData.length} days)
-                        </span>
-                    </p>
-                </div>
-            )}
         </div>
     );
 }

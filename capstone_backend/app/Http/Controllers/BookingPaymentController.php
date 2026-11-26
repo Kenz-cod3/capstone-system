@@ -184,6 +184,8 @@ class BookingPaymentController extends Controller
 
             DB::commit();
 
+            broadcast(new DashboardUpdated())->toOthers();
+
             return response()->json([
                 'message' => 'Payment recorded successfully',
                 'data' =>
@@ -240,8 +242,9 @@ class BookingPaymentController extends Controller
 
         try {
 
-            // Latest payment
+            // Latest payment (hindi kasama ang damage-fee payments)
             $latestPayment = $booking->payments()
+                ->whereNull('incident_id')
                 ->latest('id')
                 ->first();
 

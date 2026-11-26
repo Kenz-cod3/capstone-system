@@ -121,7 +121,7 @@ const TABLE_COLUMNS = [
     { key: "standard_checkin_time", label: "Check-in", center: true },
     { key: "overnight_checkout_time", label: "Checkout", center: true },
     { key: "early_checkin_fee", label: "Early Check-in Fee (after cutoff)" },
-    { key: "late_checkout_fee", label: "Late Checkout Fee (after 1hr)" },
+    { key: "late_checkout_fee", label: "Late Checkout Fee / hr (after 1hr)" },
     { key: "extension_fee", label: "Extension Fee / hr" },
     { key: "actions", label: "Actions", noSort: true, center: true },
 ];
@@ -812,7 +812,13 @@ export default function RoomTypeManager({
                                                                     {rt.late_checkout_fee ? (
                                                                         <>
                                                                             ₱
-                                                                            {rt.late_checkout_fee.toLocaleString()}
+                                                                            {Number(
+                                                                                rt.late_checkout_fee,
+                                                                            ).toLocaleString()}
+                                                                            <span className="ml-1 text-xs text-slate-400">
+                                                                                /
+                                                                                hr
+                                                                            </span>
                                                                         </>
                                                                     ) : (
                                                                         <span className="text-slate-300">
@@ -1306,7 +1312,7 @@ export default function RoomTypeManager({
                             {/* Late Checkout Fee */}
                             <div className="space-y-1">
                                 <label className="text-xs font-semibold text-slate-700">
-                                    Late Checkout Fee
+                                    Late Checkout Fee / hour
                                 </label>
                                 <div className="relative">
                                     <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-slate-400">

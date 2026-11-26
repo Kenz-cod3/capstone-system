@@ -58,10 +58,7 @@ export default function Layout() {
       return false; // let default behavior happen
     };
 
-    const sub = BackHandler.addEventListener(
-      "hardwareBackPress",
-      onBackPress
-    );
+    const sub = BackHandler.addEventListener("hardwareBackPress", onBackPress);
 
     return () => sub.remove();
   }, [segments, user, router]);
@@ -73,8 +70,7 @@ export default function Layout() {
     const root = segments[0] as string | undefined;
     const currentSeg1 = segments[1] as string | undefined;
     const onInactiveRoute =
-      root === "inactive" ||
-      (root === "auth" && currentSeg1 === "inactive");
+      root === "inactive" || (root === "auth" && currentSeg1 === "inactive");
 
     // ============================================
     // CASE 1: Account became inactive → go to /inactive
@@ -111,17 +107,19 @@ export default function Layout() {
     }
 
     // ============================================
-    // CASE 3: Logged out
+    // CASE 3: Logged out → Login screen
     // ============================================
     if (!user) {
       hasRedirected.current = false;
 
       const inProtectedArea = root === "(guest)" || root === "(housekeeper)";
+
       if (!inProtectedArea) return;
 
       const task = InteractionManager.runAfterInteractions(() => {
-        router.replace("/");
+        router.replace("/auth/login");
       });
+
       return () => task.cancel();
     }
 

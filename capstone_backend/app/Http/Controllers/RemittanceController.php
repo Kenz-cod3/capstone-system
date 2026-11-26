@@ -10,17 +10,34 @@ use Illuminate\Support\Facades\DB;
 
 class RemittanceController extends Controller
 {
-    // ADMIN: GET /remittances/summary
-    public function summary()
+    // Cashier = restaurant drawer, staff = inn drawer
+    private function departmentFor($user): string
     {
-        abort_unless(Auth::user()->role === 'admin', 403);
+        return strtolower($user->role) === 'cashier' ? 'restaurant' : 'inn';
+    }
 
-        $rows = Remittance::selectRaw(
-            'status,
-         COUNT(*) as count,
-         COALESCE(SUM(remit_amount), 0) as remitted,
-         COALESCE(SUM(received_amount), 0) as received'
-        )->groupBy('status')->get()->keyBy('status');
+    // ADMIN: GET /remittances/summary
+    public function summary(Request $request)
+    {
+        abort_unless(strtolower(Auth::user()->role) === 'admin', 403);
+
+        $request->validate(['department' => 'nullable|in:inn,restaurant']);
+
+        $rows = Remittance::query()
+            ->when(
+                $request->filled('department'),
+                fn($q) =>
+                $q->whereHas('shift', fn($s) => $s->where('department', $request->department))
+            )
+            ->selectRaw(
+                'status,
+                 COUNT(*) as count,
+                 COALESCE(SUM(remit_amount), 0) as remitted,
+                 COALESCE(SUM(received_amount), 0) as received'
+            )
+            ->groupBy('status')
+            ->get()
+            ->keyBy('status');
 
         $get = fn(string $s, string $f) => (float) ($rows[$s]->$f ?? 0);
 
@@ -42,40 +59,58 @@ class RemittanceController extends Controller
         ]);
     }
 
-    /** How much cash SHOULD be in the drawer for this shift. */
+    /** How much cash SHOULD be in the drawer since the last remittance (or since shift start). */
     private function breakdown(Shift $shift): array
     {
-        $until = $shift->closed_at ?? now();
+        $isRestaurant = $shift->department === 'restaurant';
 
-        $bookingCash = DB::table('booking_payments')
-            ->where('shift_id', $shift->id)
-            ->where('payment_method', 'cash')
-            ->where('payment_status', 'paid')
+        $last  = Remittance::where('shift_id', $shift->id)->latest('id')->first();
+        $since = $last?->created_at;
+        $base  = $last ? (float) $last->float_kept : (float) $shift->starting_cash;
+
+        $bookingCash = 0;
+        $cashRefunds = 0;
+        $orderCash   = 0;
+
+        if ($isRestaurant) {
+            $orderCash = DB::table('order_payments')
+                ->where('shift_id', $shift->id)
+                ->where('payment_method', 'cash')
+                ->where('payment_status', 'paid')
+                ->when($since, fn($q) => $q->where('payment_date', '>', $since))
+                ->selectRaw('COALESCE(SUM(amount - COALESCE(change_amount, 0)), 0) as total')
+                ->value('total');
+        } else {
+            $bookingCash = DB::table('booking_payments')
+                ->where('shift_id', $shift->id)
+                ->where('payment_method', 'cash')
+                ->where('payment_status', 'paid')
+                ->when($since, fn($q) => $q->where('payment_date', '>', $since))
+                ->sum('amount');
+
+            $cashRefunds = DB::table('booking_payments')
+                ->where('shift_id', $shift->id)
+                ->where('payment_method', 'cash')
+                ->where('payment_status', 'refunded')
+                ->when($since, fn($q) => $q->where('payment_date', '>', $since))
+                ->sum('amount');
+        }
+
+        $payIn = DB::table('cash_transactions')
+            ->where('shift_id', $shift->id)->where('type', 'pay_in')
+            ->when($since, fn($q) => $q->where('created_at', '>', $since))
             ->sum('amount');
 
-        $cashRefunds = DB::table('booking_payments')
-            ->where('shift_id', $shift->id)
-            ->where('payment_method', 'cash')
-            ->where('payment_status', 'refunded')
+        $payOut = DB::table('cash_transactions')
+            ->where('shift_id', $shift->id)->where('type', 'pay_out')
+            ->when($since, fn($q) => $q->where('created_at', '>', $since))
             ->sum('amount');
 
-        // order_payments has no shift_id, so match by cashier + time window.
-        // CHECK: confirm that order_payments.user_id is the cashier, not the customer.
-        $orderCash = DB::table('order_payments')
-            ->where('user_id', $shift->opened_by)
-            ->where('payment_method', 'cash')
-            ->where('payment_status', 'paid')
-            ->whereBetween('payment_date', [$shift->opened_at, $until])
-            ->selectRaw('COALESCE(SUM(amount - change_amount), 0) as total')
-            ->value('total');
-
-        $payIn  = DB::table('cash_transactions')->where('shift_id', $shift->id)->where('type', 'pay_in')->sum('amount');
-        $payOut = DB::table('cash_transactions')->where('shift_id', $shift->id)->where('type', 'pay_out')->sum('amount');
-
-        $expected = $shift->starting_cash + $bookingCash - $cashRefunds + $orderCash + $payIn - $payOut;
+        $expected = $base + $bookingCash - $cashRefunds + $orderCash + $payIn - $payOut;
 
         return [
-            'starting_cash' => (float) $shift->starting_cash,
+            'department'    => $shift->department,
+            'starting_cash' => $base, // opening ng remit na ito (float_kept ng huli, o starting cash)
             'booking_cash'  => (float) $bookingCash,
             'order_cash'    => (float) $orderCash,
             'cash_refunds'  => (float) $cashRefunds,
@@ -87,10 +122,14 @@ class RemittanceController extends Controller
 
     private function currentShift(): ?Shift
     {
-        return Shift::where('opened_by', Auth::id())->whereNull('closed_at')->latest('opened_at')->first();
+        return Shift::where('opened_by', Auth::id())
+            ->where('department', $this->departmentFor(Auth::user()))
+            ->whereNull('closed_at')
+            ->latest('opened_at')
+            ->first();
     }
 
-    // STAFF: GET /remittances/preview
+    // STAFF / CASHIER: GET /remittances/preview
     public function preview()
     {
         $shift = $this->currentShift();
@@ -103,7 +142,7 @@ class RemittanceController extends Controller
         ]);
     }
 
-    // STAFF: POST /remittances
+    // STAFF / CASHIER: POST /remittances
     public function store(Request $request)
     {
         $data = $request->validate([
@@ -114,10 +153,6 @@ class RemittanceController extends Controller
 
         $shift = $this->currentShift();
         if (!$shift) return response()->json(['message' => 'No open shift.'], 404);
-
-        if (Remittance::where('shift_id', $shift->id)->exists()) {
-            return response()->json(['message' => 'This shift already has a remittance.'], 422);
-        }
 
         $expected = $this->breakdown($shift)['expected_cash'];
         $variance = round($data['counted_cash'] - $expected, 2);
@@ -145,16 +180,31 @@ class RemittanceController extends Controller
         return response()->json($remittance->load('staff'), 201);
     }
 
-    // ADMIN: GET /remittances?status=pending&search=kenneth
-    // STAFF: sees only their own
+    // ADMIN: GET /remittances?status=pending&search=kenneth&department=restaurant
+    // STAFF / CASHIER: sees their own department only (add ?mine=1 for own records only)
     public function index(Request $request)
     {
         $user = Auth::user();
+        $role = strtolower($user->role);
 
-        $q = Remittance::with(['staff:id,first_name,last_name', 'shift:id,shift_number', 'receiver:id,first_name,last_name'])
-            ->latest();
+        abort_unless(in_array($role, ['admin', 'staff', 'cashier']), 403);
 
-        if ($user->role !== 'admin') {
+        $q = Remittance::with([
+            'staff:id,first_name,last_name',
+            'shift:id,shift_number,department',
+            'receiver:id,first_name,last_name',
+        ])->latest();
+
+        // Staff/cashier only see their own department; admin can filter with ?department=
+        if ($role !== 'admin') {
+            $dept = $this->departmentFor($user);
+            $q->whereHas('shift', fn($s) => $s->where('department', $dept));
+        } elseif ($request->filled('department')) {
+            $q->whereHas('shift', fn($s) => $s->where('department', $request->department));
+        }
+
+        // Pass ?mine=1 to get only the logged-in user's own records.
+        if ($request->boolean('mine')) {
             $q->where('staff_id', $user->id);
         }
 
@@ -175,13 +225,20 @@ class RemittanceController extends Controller
             });
         }
 
-        return response()->json($q->paginate($request->integer('per_page', 20)));
+        $paginated = $q->paginate($request->integer('per_page', 20));
+
+        $paginated->getCollection()->transform(function ($r) use ($user) {
+            $r->is_mine = (int) $r->staff_id === (int) $user->id;
+            return $r;
+        });
+
+        return response()->json($paginated);
     }
 
     // ADMIN: PUT /remittances/{remittance}/receive
     public function receive(Request $request, Remittance $remittance)
     {
-        abort_unless(Auth::user()->role === 'admin', 403);
+        abort_unless(strtolower(Auth::user()->role) === 'admin', 403);
 
         $data = $request->validate([
             'received_amount' => 'required|numeric|min:0',

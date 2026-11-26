@@ -29,6 +29,7 @@ const statusStyle: Record<string, string> = {
 
 const COLUMNS = [
     "Date",
+    "Staff",
     "Shift",
     "Expected",
     "Counted",
@@ -52,6 +53,9 @@ const formatDate = (value?: string) => {
         hour12: true,
     });
 };
+
+const fullName = (u: any) =>
+    `${u?.first_name ?? ""} ${u?.last_name ?? ""}`.trim() || "—";
 
 interface Meta {
     current_page: number;
@@ -119,7 +123,7 @@ export default function Remittance() {
             // is the current shift already remitted? (latest remittance)
             try {
                 const l = await api.get("/remittances", {
-                    params: { per_page: 1 },
+                    params: { per_page: 1, mine: 1 },
                 });
                 const last = l.data?.data?.[0];
                 setAlreadyRemitted(!!last && last.shift_id === p.data.shift_id);
@@ -267,7 +271,7 @@ export default function Remittance() {
         : noShift
           ? "No open shift. Open a shift first to remit cash."
           : alreadyRemitted
-            ? `Shift ${preview?.shift_number} already has a remittance.`
+            ? `Shift ${preview?.shift_number} is already remitted. Close your shift when you are done.`
             : `Current shift: ${preview?.shift_number}`;
 
     // ── Render ────────────────────────────────────────────────
@@ -279,7 +283,7 @@ export default function Remittance() {
                 <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
                     <div>
                         <h1 className="text-xl font-bold text-slate-900">
-                            My Remittances
+                            Remittances
                         </h1>
                         <p className="text-xs text-slate-500">{subtitle}</p>
                     </div>
@@ -359,6 +363,14 @@ export default function Remittance() {
                                         >
                                             <td className="whitespace-nowrap px-3 py-3 text-slate-600">
                                                 {formatDate(r.created_at)}
+                                            </td>
+                                            <td className="whitespace-nowrap px-3 py-3 font-medium text-slate-800">
+                                                {fullName(r.staff)}
+                                                {r.is_mine && (
+                                                    <span className="ml-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-700">
+                                                        You
+                                                    </span>
+                                                )}
                                             </td>
                                             <td className="whitespace-nowrap px-3 py-3 font-semibold text-slate-900">
                                                 {r.shift?.shift_number ??
@@ -484,7 +496,9 @@ export default function Remittance() {
                     onOpenAutoFocus={(e) => e.preventDefault()}
                 >
                     <DialogHeader className="mb-2">
-                        <DialogTitle className="text-xl">Remit Shift Cash</DialogTitle>
+                        <DialogTitle className="text-xl">
+                            Remit Shift Cash
+                        </DialogTitle>
                         <DialogDescription className="text-sm">
                             {preview?.shift_number
                                 ? `Shift ${preview.shift_number}. `
@@ -512,10 +526,28 @@ export default function Remittance() {
                                     </div>
                                     <dl className="divide-y divide-slate-100 text-sm">
                                         {[
-                                            ["Starting cash", preview.starting_cash],
-                                            ["Booking cash", preview.booking_cash],
-                                            ["Order cash", preview.order_cash],
-                                            ["Refunds", -preview.cash_refunds],
+                                            [
+                                                "Starting cash",
+                                                preview.starting_cash,
+                                            ],
+                                            ...(preview.department ===
+                                            "restaurant"
+                                                ? [
+                                                      [
+                                                          "Order cash",
+                                                          preview.order_cash,
+                                                      ],
+                                                  ]
+                                                : [
+                                                      [
+                                                          "Booking cash",
+                                                          preview.booking_cash,
+                                                      ],
+                                                      [
+                                                          "Refunds",
+                                                          -preview.cash_refunds,
+                                                      ],
+                                                  ]),
                                             ["Pay in", preview.pay_in],
                                             ["Pay out", -preview.pay_out],
                                         ].map(([label, val]: any) => (
@@ -553,7 +585,6 @@ export default function Remittance() {
 
                             {/* ── RIGHT COLUMN: Inputs & Submit ── */}
                             <div className="flex flex-col gap-4 rounded-lg border border-slate-200 bg-slate-50/50 p-4">
-                                
                                 {/* Counted Cash Input */}
                                 <div className="flex flex-col">
                                     <label className="text-xs font-semibold text-slate-700 mb-1">
@@ -645,7 +676,9 @@ export default function Remittance() {
                                     </label>
                                     <textarea
                                         value={remarks}
-                                        onChange={(e) => setRemarks(e.target.value)}
+                                        onChange={(e) =>
+                                            setRemarks(e.target.value)
+                                        }
                                         maxLength={255}
                                         rows={3}
                                         className="mt-1 w-full resize-none rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500/30"
@@ -706,7 +739,7 @@ export default function Remittance() {
                         </div>
                         <DialogDescription className="text-sm">
                             {selectedRow &&
-                                `Shift ${
+                                `${fullName(selectedRow.staff)} · Shift ${
                                     selectedRow.shift?.shift_number ??
                                     `#${selectedRow.shift_id}`
                                 } · ${formatDate(selectedRow.created_at)}`}
@@ -720,10 +753,19 @@ export default function Remittance() {
                                 <div className="overflow-hidden rounded-lg border border-slate-200">
                                     <dl className="divide-y divide-slate-100 text-sm">
                                         {[
-                                            ["Expected cash", selectedRow.expected_cash],
-                                            ["Counted by staff", selectedRow.counted_cash],
+                                            [
+                                                "Expected cash",
+                                                selectedRow.expected_cash,
+                                            ],
+                                            [
+                                                "Counted by staff",
+                                                selectedRow.counted_cash,
+                                            ],
                                             ["Variance", selectedRow.variance],
-                                            ["Float kept in drawer", selectedRow.float_kept],
+                                            [
+                                                "Float kept in drawer",
+                                                selectedRow.float_kept,
+                                            ],
                                         ].map(([label, val]: any) => (
                                             <div
                                                 key={label}
@@ -785,7 +827,9 @@ export default function Remittance() {
                                                         Amount received
                                                     </dt>
                                                     <dd className="font-medium tabular-nums text-slate-800">
-                                                        {peso(selectedRow.received_amount)}
+                                                        {peso(
+                                                            selectedRow.received_amount,
+                                                        )}
                                                     </dd>
                                                 </div>
                                                 <div className="flex justify-between px-4 py-2.5">
@@ -793,7 +837,8 @@ export default function Remittance() {
                                                         Received by
                                                     </dt>
                                                     <dd className="font-medium text-slate-800">
-                                                        {selectedRow.receiver?.first_name
+                                                        {selectedRow.receiver
+                                                            ?.first_name
                                                             ? `${selectedRow.receiver.first_name} ${selectedRow.receiver.last_name}`
                                                             : "—"}
                                                     </dd>
@@ -803,7 +848,9 @@ export default function Remittance() {
                                                         Received at
                                                     </dt>
                                                     <dd className="font-medium text-slate-800">
-                                                        {formatDate(selectedRow.received_at)}
+                                                        {formatDate(
+                                                            selectedRow.received_at,
+                                                        )}
                                                     </dd>
                                                 </div>
                                             </dl>
@@ -829,7 +876,8 @@ export default function Remittance() {
                                             Awaiting Admin Receipt
                                         </p>
                                         <p className="mt-1 text-xs text-slate-500">
-                                            The admin has not yet confirmed receiving this cash.
+                                            The admin has not yet confirmed
+                                            receiving this cash.
                                         </p>
                                     </div>
                                 )}

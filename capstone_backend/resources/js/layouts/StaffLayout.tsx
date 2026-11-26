@@ -129,7 +129,7 @@ const StaffLayout = ({
     const [closingShift, setClosingShift] = useState(false);
 
     const [messages, setMessages] = useState<any[]>([]);
-    const [chatFilter, setChatFilter] = useState<"all" | "guest" | "staff">(    
+    const [chatFilter, setChatFilter] = useState<"all" | "guest" | "admin">(
         "all",
     );
     const [unreadMessages, setUnreadMessages] = useState(0);
@@ -143,6 +143,8 @@ const StaffLayout = ({
     const [activeChatUser, setActiveChatUser] = useState<{
         id: number;
         name: string;
+        role: string;
+        profileImage: string | null;
     } | null>(null);
 
     const chatDropdownRef = useRef<HTMLDivElement | null>(null);
@@ -186,6 +188,7 @@ const StaffLayout = ({
     const routesMap: any = {
         "/dashboard": "Dashboard",
         "/reservation-monitor": "Reservation Monitor",
+        "/messages": "Messages",
         "/bookings": "Bookings",
         "/booking-management": "Bookings",
         "/booking-details": "Booking Details",
@@ -217,6 +220,11 @@ const StaffLayout = ({
         const breadcrumbs = [{ name: "Dashboard", path: "/dashboard" }];
 
         if (pathname === "/dashboard") {
+            return breadcrumbs;
+        }
+
+        if (pathname === "/messages") {
+            breadcrumbs.push({ name: "Messages", path: "/messages" });
             return breadcrumbs;
         }
 
@@ -444,7 +452,9 @@ const StaffLayout = ({
 
             // Close shift
             await api.post(`/shift/close/${currentShift.id}`, {
-                closed_cash: Number(currentShift.expected_cash || 0),
+                closed_cash: Number(
+                    currentShift.drawer_cash ?? currentShift.expected_cash ?? 0,
+                ),
             });
 
             setIsCloseShiftModalOpen(false);
@@ -772,6 +782,12 @@ const StaffLayout = ({
                     href: "/reservation-monitor",
                     icon: CalendarDays,
                 },
+                {
+                    name: "Messages",
+                    description: "Chat & Conversations",
+                    href: "/messages",
+                    icon: MessageCircle,
+                },
             ],
         },
         {
@@ -995,11 +1011,11 @@ const StaffLayout = ({
                     <h2 className="text-base font-bold text-gray-900">Chats</h2>
                     <div className="flex items-center gap-4">
                         <div className="flex gap-2">
-                            {["all", "guest", "staff"].map((type) => (
+                            {["all", "guest", "admin"].map((type) => (
                                 <button
                                     key={type}
                                     onClick={() => setChatFilter(type as any)}
-                                    className={`px-3 py-1 text-xs rounded-full capitalize transition ${
+                                    className={`px-3 py-1 text-xs font-semibold rounded-full capitalize transition ${
                                         chatFilter === type
                                             ? "bg-emerald-600 text-white"
                                             : "bg-gray-100 text-gray-600 hover:bg-gray-200"
@@ -1054,7 +1070,17 @@ const StaffLayout = ({
                                         onClick={() => {
                                             setActiveChatUser({
                                                 id: chatUser.id,
-                                                name: chatUser.first_name,
+                                                name: [
+                                                    chatUser.first_name,
+                                                    chatUser.last_name,
+                                                ]
+                                                    .filter(Boolean)
+                                                    .join(" "),
+                                                role: chatUser.role || "Guest",
+                                                profileImage: getImageUrl(
+                                                    chatUser.avatar_url ||
+                                                        chatUser.profile_image,
+                                                ),
                                             });
                                             setMessages((prev) =>
                                                 prev.map((msg) =>
@@ -1065,10 +1091,10 @@ const StaffLayout = ({
                                             );
                                             fetchMessages();
                                         }}
-                                        className="px-4 py-3 cursor-pointer hover:bg-gray-50 transition rounded-lg mb-1 select-none"
+                                        className="px-4 py-3 cursor-pointer hover:bg-gray-50 transition border-b border-gray-100 last:border-b-0 select-none"
                                     >
                                         <div className="flex items-center gap-3">
-                                            <Avatar className="h-9 w-9 border-0 ring-0 shadow-none overflow-hidden">
+                                            <Avatar className="h-9 w-9 shrink-0 overflow-hidden border-2 border-white ring-2 ring-emerald-100 shadow-sm">
                                                 <AvatarImage
                                                     src={chatUser.avatar_url}
                                                     className="h-full w-full object-cover border-0"
@@ -1077,18 +1103,42 @@ const StaffLayout = ({
                                                     {chatUser.first_name?.[0]}
                                                 </AvatarFallback>
                                             </Avatar>
-                                            <div className="flex-1 min-w-0">
-                                                <div className="flex justify-between items-center">
-                                                    <p className="text-sm font-semibold text-gray-800 truncate">
-                                                        {chatUser.first_name}
-                                                    </p>
+                                            <div className="flex-1 min-w-0 flex flex-col gap-0">
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <div className="flex items-center justify-between gap-2 min-w-0 flex-1">
+                                                        <span className="text-sm font-semibold text-gray-800 truncate leading-4">
+                                                            {[
+                                                                chatUser.first_name,
+                                                                chatUser.last_name,
+                                                            ]
+                                                                .filter(Boolean)
+                                                                .join(" ")}
+                                                        </span>
+
+                                                        <span className="text-[10px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-100 px-2.5 py-0.5 rounded-full shrink-0">
+                                                            {(
+                                                                chatUser.role ||
+                                                                "Guest"
+                                                            )
+                                                                .charAt(0)
+                                                                .toUpperCase() +
+                                                                (
+                                                                    chatUser.role ||
+                                                                    "Guest"
+                                                                )
+                                                                    .slice(1)
+                                                                    .toLowerCase()}
+                                                        </span>
+                                                    </div>
+
                                                     {c.unread > 0 && (
                                                         <span className="text-xs bg-blue-500 text-white px-2 py-0.5 rounded-full">
                                                             {c.unread}
                                                         </span>
                                                     )}
                                                 </div>
-                                                <p className="text-xs text-gray-500 truncate">
+
+                                                <span className="text-xs text-gray-500 truncate leading-4">
                                                     {c.last_sender_id ===
                                                         user?.id && (
                                                         <span className="text-gray-400">
@@ -1096,7 +1146,7 @@ const StaffLayout = ({
                                                         </span>
                                                     )}
                                                     {c.last_message}
-                                                </p>
+                                                </span>
                                             </div>
                                         </div>
                                     </div>
@@ -1180,7 +1230,7 @@ const StaffLayout = ({
                                         className={`px-4 py-3 cursor-pointer hover:bg-gray-50 transition rounded-lg mb-1 select-none ${!n.is_read ? "bg-blue-50" : ""}`}
                                     >
                                         <div className="flex justify-between items-center">
-                                            <p className="text-sm font-semibold text-gray-800 truncate">
+                                            <p className="text-xs text-gray-500 truncate leading-4">
                                                 {n.title}
                                             </p>
                                             {!n.is_read && (
@@ -1252,6 +1302,12 @@ const StaffLayout = ({
         >
             <>
                 <style>{`
+                /* Match Admin font */
+                .min-h-screen,
+                .min-h-screen * {
+                    font-family: 'DM Sans', sans-serif;
+                }
+
                 .scrollbar-mint::-webkit-scrollbar {
                     width: 6px;
                     height: 6px;
@@ -1734,14 +1790,17 @@ const StaffLayout = ({
                         {/* Scrollable content */}
                         <div
                             className={`flex-1 bg-gray-50 ${
-                                location.pathname === "/reservation-monitor"
+                                location.pathname === "/reservation-monitor" ||
+                                location.pathname === "/messages"
                                     ? "overflow-hidden"
                                     : "overflow-y-auto scrollbar-mint"
                             }`}
                         >
                             <div
                                 className={
-                                    location.pathname === "/reservation-monitor"
+                                    location.pathname ===
+                                        "/reservation-monitor" ||
+                                    location.pathname === "/messages"
                                         ? "h-full"
                                         : "px-4 sm:px-6 py-4 sm:py-6"
                                 }
@@ -1757,6 +1816,11 @@ const StaffLayout = ({
                         <ChatBox
                             userId={activeChatUser.id}
                             userName={activeChatUser.name}
+                            userRole={
+                                activeChatUser.role.charAt(0).toUpperCase() +
+                                activeChatUser.role.slice(1).toLowerCase()
+                            }
+                            userProfileImage={activeChatUser.profileImage}
                             onClose={() => setActiveChatUser(null)}
                             onMessageSent={(msg) => {
                                 setMessages((prev) => {

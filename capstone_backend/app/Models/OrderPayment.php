@@ -8,9 +8,10 @@ class OrderPayment extends Model
 {
     protected $fillable = [
         'order_id',
+        'shift_id',
         'amount',
         'payment_method',
-        'payment_status', 
+        'payment_status',
         'gcash_reference',
         'payment_date',
         'change_amount',
@@ -61,5 +62,10 @@ class OrderPayment extends Model
     public function scopeRefunded($query)
     {
         return $query->where('payment_status', 'refunded');
+    }
+
+    public function shift()
+    {
+        return $this->belongsTo(Shift::class);
     }
 }

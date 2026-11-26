@@ -998,66 +998,160 @@ class ReportController extends Controller
     {
         $start = $request->start_date;
         $end   = $request->end_date;
+        $page  = (int) ($request->page ?? 1);
+        $perPage = (int) ($request->per_page ?? 50);
 
-        // Canonical snapshot: usable = occupied + available + ongoing + preparing
-        $counts = Room::whereNull('deleted_at')
-            ->selectRaw('status, COUNT(*) as count')
-            ->groupBy('status')
-            ->pluck('count', 'status');
+        $rangeStart = $start ? Carbon::parse($start)->startOfDay() : Carbon::today()->startOfDay();
+        $rangeEnd   = $end   ? Carbon::parse($end)->endOfDay()     : Carbon::today()->endOfDay();
 
-        $occupied    = (int) ($counts['occupied']    ?? 0);
-        $available   = (int) ($counts['available']   ?? 0);
-        $reserved    = (int) ($counts['reserved']    ?? 0);
-        $maintenance = (int) ($counts['maintenance'] ?? 0);
-        $ongoing     = (int) ($counts['ongoing']     ?? 0);
-        $preparing   = (int) ($counts['preparing']   ?? 0);
-
-        $usable = $occupied + $available + $ongoing + $preparing;
-
-        $occupancyRate = $usable > 0
-            ? round(($occupied / $usable) * 100, 2)
-            : 0;
-
-        $occupancyData = [
-            'total_rooms'       => $usable,
-            'occupied_rooms'    => $occupied,
-            'available_rooms'   => $available,
-            'reserved_rooms'    => $reserved,
-            'preparing_rooms'   => $preparing,
-            'ongoing_rooms'     => $ongoing,
-            'maintenance_rooms' => $maintenance,
-            'occupancy_rate'    => $occupancyRate,
-            'room_status'       => [
-                ['name' => 'Available',   'value' => $available,   'color' => '#2e7d64'],
-                ['name' => 'Reserved',    'value' => $reserved,    'color' => '#fbbf24'],
-                ['name' => 'Occupied',    'value' => $occupied,    'color' => '#3b82f6'],
-                ['name' => 'Maintenance', 'value' => $maintenance, 'color' => '#ef4444'],
-                ['name' => 'Preparing',   'value' => $preparing,   'color' => '#8b5cf6'],
-                ['name' => 'Ongoing',     'value' => $ongoing,     'color' => '#f59e0b'],
-            ],
-        ];
-
-        // Optional period metrics — canonical net revenue (paid - refunded)
-        if ($start && $end) {
-            [$rangeStart, $rangeEnd] = $this->range($start, $end);
-
-            $occupancyData['period_bookings'] = Booking::whereBetween(
-                'created_at',
-                [$rangeStart, $rangeEnd]
-            )->count();
-
-            $paid     = (float) BookingPayment::where('payment_status', 'paid')
-                ->whereBetween('payment_date', [$rangeStart, $rangeEnd])
-                ->sum('amount');
-
-            $refunded = (float) BookingPayment::where('payment_status', 'refunded')
-                ->whereBetween('payment_date', [$rangeStart, $rangeEnd])
-                ->sum('amount');
-
-            $occupancyData['period_revenue'] = $paid - $refunded;
+        $dates = [];
+        $cursor = $rangeStart->copy();
+        while ($cursor->lte($rangeEnd)) {
+            $dates[] = $cursor->toDateString();
+            $cursor->addDay();
         }
 
-        return response()->json($occupancyData);
+        // 1. Kunin lahat ng kwarto
+        $rooms = Room::withTrashed()
+            ->with('roomType:id,type_name')
+            ->where('created_at', '<=', $rangeEnd)
+            ->where(function ($q) use ($rangeStart) {
+                $q->whereNull('deleted_at')
+                    ->orWhere('deleted_at', '>=', $rangeStart);
+            })
+            ->orderByRaw('CAST(room_number AS UNSIGNED) ASC')
+            ->get();
+
+        // 2. Kunin lahat ng bookings para sa range
+        $bookedRooms = BookedRoom::with(['booking.user:id,first_name,last_name', 'booking.walkInGuest:id,first_name,last_name'])
+            ->whereNull('archived_at')
+            ->whereNull('deleted_at')
+            ->whereIn('status', ['pending', 'confirmed', 'checked_in', 'checked_out'])
+            ->whereDate('check_in_date', '<=', $rangeEnd->toDateString())
+            ->whereDate('check_out_date', '>=', $rangeStart->toDateString())
+            ->get();
+
+        $allRows = [];
+        $rangeSummary = [
+            'total_rooms' => 0,
+            'occupied_rooms' => 0,
+            'available_rooms' => 0,
+            'reserved_rooms' => 0,
+            'maintenance_rooms' => 0,
+        ];
+
+        // 3. I-build ang rows
+        foreach ($dates as $dateStr) {
+            $dateCarbon = Carbon::parse($dateStr);
+
+            foreach ($rooms as $room) {
+                if ($room->created_at->startOfDay()->gt($dateCarbon)) continue;
+                if ($room->deleted_at && $room->deleted_at->startOfDay()->lte($dateCarbon)) continue;
+
+                // Kunin ang lahat ng bookings na tumatama sa petsang ito
+                $coveringBookings = $bookedRooms->filter(function ($br) use ($room, $dateCarbon) {
+                    if ($br->room_id !== $room->id) return false;
+                    $in = Carbon::parse($br->check_in_date)->startOfDay();
+                    $out = $br->stay_type === 'short_stay' ? $in->copy()->addDay() : Carbon::parse($br->check_out_date)->startOfDay();
+                    return $dateCarbon->gte($in) && $dateCarbon->lt($out);
+                });
+
+                if ($coveringBookings->isEmpty()) {
+                    // Walang booking (Available o Maintenance)
+                    $status = ($room->status === 'maintenance' && $dateCarbon->isToday()) ? 'maintenance' : 'available';
+
+                    $allRows[] = [
+                        'id'             => $room->id,
+                        'date'           => $dateStr,
+                        'room_number'    => $room->room_number,
+                        'room_type'      => $room->roomType?->type_name ?? 'N/A',
+                        'display_status' => $status,
+                        'guest_name'     => '—',
+                        'display_check_in'  => null,
+                        'display_check_out' => null,
+                        'display_stay_type' => null,
+                    ];
+
+                    if ($status !== 'maintenance') $rangeSummary['total_rooms']++;
+                    if ($status === 'available') $rangeSummary['available_rooms']++;
+                    if ($status === 'maintenance') $rangeSummary['maintenance_rooms']++;
+                } else {
+                    // MAY BOOKING: I-loop natin para magkaroon ng kanya-kanyang ROW
+                    foreach ($coveringBookings as $br) {
+                        $guestName = '—';
+                        if ($br->booking) {
+                            if ($br->booking->walkInGuest) {
+                                $guestName = trim(($br->booking->walkInGuest->first_name ?? '') . ' ' . ($br->booking->walkInGuest->last_name ?? ''));
+                            } elseif ($br->booking->user) {
+                                $guestName = trim(($br->booking->user->first_name ?? '') . ' ' . ($br->booking->user->last_name ?? ''));
+                            }
+                        }
+
+                        $status = in_array($br->status, ['checked_in', 'checked_out']) ? 'occupied' : 'reserved';
+
+                        // Eksaktong Check-in at Check-out ng partikular na booking na ito
+                        $allRows[] = [
+                            'id'             => $room->id,
+                            'date'           => $dateStr,
+                            'room_number'    => $room->room_number,
+                            'room_type'      => $room->roomType?->type_name ?? 'N/A',
+                            'display_status' => $status,
+                            'guest_name'     => $guestName,
+                            'display_check_in'  => $br->check_in_date,
+                            'display_check_out' => $br->check_out_date,
+                            'display_stay_type' => $br->stay_type,
+                        ];
+
+                        $rangeSummary['total_rooms']++;
+                        if ($status === 'occupied') $rangeSummary['occupied_rooms']++;
+                        if ($status === 'reserved') $rangeSummary['reserved_rooms']++;
+                    }
+                }
+            }
+        }
+
+        // 4. Summary calculations
+        $roomDays = $rangeSummary['total_rooms'];
+        $avgOccupancy = $roomDays > 0 ? min(100, round(($rangeSummary['occupied_rooms'] / $roomDays) * 100, 2)) : 0;
+        $dayCount    = max(1, count($dates));
+
+        $totalRooms  = (int) round($roomDays / $dayCount);
+        $occupied    = (int) round($rangeSummary['occupied_rooms'] / $dayCount);
+        $available   = (int) round($rangeSummary['available_rooms'] / $dayCount);
+        $reserved    = (int) round($rangeSummary['reserved_rooms'] / $dayCount);
+        $maintenance = (int) round($rangeSummary['maintenance_rooms'] / $dayCount);
+
+        // 5. Pagination
+        $totalRows = count($allRows);
+        $lastPage = max(1, ceil($totalRows / $perPage));
+        $offset = ($page - 1) * $perPage;
+        $paginatedData = array_slice($allRows, $offset, $perPage);
+
+        return response()->json([
+            'summary' => [
+                'total_rooms'       => $totalRooms,
+                'occupied_rooms'    => $occupied,
+                'available_rooms'   => $available,
+                'reserved_rooms'    => $reserved,
+                'preparing_rooms'   => 0,
+                'ongoing_rooms'     => 0,
+                'maintenance_rooms' => $maintenance,
+                'occupancy_rate'    => $avgOccupancy,
+                'room_status'       => [
+                    ['name' => 'Available',   'value' => $available],
+                    ['name' => 'Reserved',    'value' => $reserved],
+                    ['name' => 'Occupied',    'value' => $occupied],
+                    ['name' => 'Maintenance', 'value' => $maintenance],
+                ],
+            ],
+            'rooms' => [
+                'data'         => $paginatedData,
+                'current_page' => $page,
+                'last_page'    => $lastPage,
+                'per_page'     => $perPage,
+                'total'        => $totalRows,
+            ]
+        ]);
     }
 
     /* ===================================================================== */

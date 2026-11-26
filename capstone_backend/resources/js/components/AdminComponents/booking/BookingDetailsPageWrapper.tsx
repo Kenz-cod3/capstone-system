@@ -26,6 +26,9 @@ import FeePaymentModal, {
 import AddOnsModal from "@/components/AdminComponents/booking/AddOnsModal";
 import AddRoomModal from "@/components/AdminComponents/booking/AddRoomModal";
 import nProgress from "nprogress";
+import ProcessingOverlay, {
+    useProcessing,
+} from "@/components/ProcessingOverlay";
 import "nprogress/nprogress.css";
 
 const { Text } = Typography;
@@ -788,6 +791,7 @@ export default function BookingDetailsPageWrapper() {
     const location = useLocation();
     const navigationType = useNavigationType();
     const queryClient = useQueryClient();
+    const { processing, run: runBusy } = useProcessing();
 
     const fromTab = (location.state as any)?.fromTab || "active";
     const [userRole, setUserRole] = React.useState<string>("staff");
@@ -799,6 +803,7 @@ export default function BookingDetailsPageWrapper() {
         number | undefined
     >(undefined);
     const [roomKeyReturned, setRoomKeyReturned] = React.useState(true);
+    const [checkingOut, setCheckingOut] = React.useState(false);
     const [feePayment, setFeePayment] =
         React.useState<FeePaymentRequest | null>(null);
     const [addOnsModalVisible, setAddOnsModalVisible] = React.useState(false);
@@ -893,16 +898,26 @@ export default function BookingDetailsPageWrapper() {
         return now.isBefore(scheduled.hour(hh).minute(mm)) ? fee : 0;
     };
 
-    const getLateCheckoutFee = (br: any): number => {
+    // Buong oras lang na lampas sa expected checkout ang binibilang
+    const getLateHours = (br: any): number => {
         if (!br?.expected_checkout_at) return 0;
 
-        const graceEnds = dayjs(br.expected_checkout_at).add(
-            LATE_CHECKOUT_GRACE_MINUTES,
+        const minutesLate = dayjs().diff(
+            dayjs(br.expected_checkout_at),
             "minute",
         );
-        if (!dayjs().isAfter(graceEnds)) return 0;
+        if (minutesLate < LATE_CHECKOUT_GRACE_MINUTES) return 0;
 
-        return Number(br.room?.room_type?.late_checkout_fee ?? 0);
+        return Math.max(1, Math.floor(minutesLate / 60));
+    };
+
+    // Per hour: rate × bilang ng oras
+    const getLateCheckoutFee = (br: any): number => {
+        const hours = getLateHours(br);
+        if (hours <= 0) return 0;
+
+        const rate = Number(br.room?.room_type?.late_checkout_fee ?? 0);
+        return rate * hours;
     };
 
     // The extend button adds 1 hour, so the fee is the per-hour rate
@@ -953,7 +968,7 @@ export default function BookingDetailsPageWrapper() {
 
                 try {
                     await action(p.reason);
-                    closeFeePayment();
+                    closeFeePayment(); // only closes on success
                 } catch (err: any) {
                     message.error(
                         `${err?.response?.data?.message || "Action failed."} Payment was recorded. Confirm again to retry. You won't be charged twice.`,
@@ -1023,7 +1038,7 @@ export default function BookingDetailsPageWrapper() {
         requiresReason: boolean = true,
     ) => {
         if (userRole === "staff") {
-            action();
+            runBusy(() => action());
             return;
         }
 
@@ -1078,15 +1093,8 @@ export default function BookingDetailsPageWrapper() {
                     }
                 }
 
-                await action(reason);
-
-                if (reason) {
-                    message.success(
-                        `${actionName} completed with override reason logged`,
-                    );
-                } else {
-                    message.success(`${actionName} completed`);
-                }
+                await runBusy(() => action(reason));
+                // success message is already shown inside performAction
             },
         });
     };
@@ -1356,9 +1364,11 @@ export default function BookingDetailsPageWrapper() {
 
             if (baseAction === "refund") {
                 const doRefund = (manualRefundConfirmed = false) => {
-                    performAction("refund", bookedRoomId, undefined, {
-                        manualRefundConfirmed,
-                    }).catch((err: any) => {
+                    runBusy(() =>
+                        performAction("refund", bookedRoomId, undefined, {
+                            manualRefundConfirmed,
+                        }),
+                    ).catch((err: any) => {
                         if (
                             err?.response?.data
                                 ?.requires_manual_refund_confirmation
@@ -1484,7 +1494,10 @@ export default function BookingDetailsPageWrapper() {
                     okText: "Delete Forever",
                     cancelText: "Cancel",
                     okButtonProps: { danger: true },
-                    onOk: () => performAction("force_delete", bookedRoomId),
+                    onOk: () =>
+                        runBusy(() =>
+                            performAction("force_delete", bookedRoomId),
+                        ),
                 });
                 return;
             }
@@ -1596,6 +1609,7 @@ export default function BookingDetailsPageWrapper() {
             return;
         }
 
+        setCheckingOut(true);
         try {
             await performAction("checkout", checkoutRoomId, undefined);
 
@@ -1618,6 +1632,8 @@ export default function BookingDetailsPageWrapper() {
                 error?.response?.data?.message ||
                     "Check Out failed. Please try again.",
             );
+        } finally {
+            setCheckingOut(false);
         }
     };
 
@@ -1742,10 +1758,16 @@ export default function BookingDetailsPageWrapper() {
                     onClose={closeFeePayment}
                 />
 
+                <ProcessingOverlay open={processing} />
+
                 <Modal
                     title="Check Out Guest"
                     open={checkoutModalVisible}
+                    closable={!checkingOut}
+                    maskClosable={!checkingOut}
+                    keyboard={!checkingOut}
                     onCancel={() => {
+                        if (checkingOut) return;
                         setCheckoutModalVisible(false);
                         setCheckoutRoomId(undefined);
                     }}
@@ -1769,6 +1791,7 @@ export default function BookingDetailsPageWrapper() {
                                 background: "#10b981",
                                 borderColor: "#10b981",
                             }}
+                            loading={checkingOut}
                             disabled={!roomKeyReturned}
                             onClick={confirmCheckout}
                         >
@@ -1814,7 +1837,20 @@ export default function BookingDetailsPageWrapper() {
                                 message="Overdue Checkout"
                                 description={
                                     <>
-                                        A late checkout fee of{" "}
+                                        Late by{" "}
+                                        <strong>
+                                            {getLateHours(
+                                                findRoom(checkoutRoomId),
+                                            )}{" "}
+                                            hr(s)
+                                        </strong>{" "}
+                                        × ₱
+                                        {Number(
+                                            findRoom(checkoutRoomId)?.room
+                                                ?.room_type
+                                                ?.late_checkout_fee ?? 0,
+                                        ).toLocaleString()}
+                                        /hr = a late checkout fee of{" "}
                                         <strong>
                                             ₱
                                             {getLateCheckoutFee(
@@ -1822,9 +1858,9 @@ export default function BookingDetailsPageWrapper() {
                                             ).toLocaleString(undefined, {
                                                 minimumFractionDigits: 2,
                                             })}
-                                        </strong>{" "}
-                                        will be added to the total. You'll be
-                                        asked to collect payment next.
+                                        </strong>
+                                        . You'll be asked to collect payment
+                                        next.
                                     </>
                                 }
                             />

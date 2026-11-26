@@ -228,7 +228,10 @@ export default function AddOnsModal({
                     prev
                         .map((l) =>
                             l.addOnId === line.addOnId
-                                ? { ...l, quantity: Math.min(l.quantity, available) }
+                                ? {
+                                      ...l,
+                                      quantity: Math.min(l.quantity, available),
+                                  }
                                 : l,
                         )
                         .filter((l) => l.quantity > 0),
@@ -340,7 +343,6 @@ export default function AddOnsModal({
                 <Button
                     type="primary"
                     icon={<CreditCardOutlined />}
-                    loading={busy}
                     disabled={cart.length === 0}
                     onClick={handlePay}
                 >
@@ -483,10 +485,7 @@ export default function AddOnsModal({
                                     <InputNumber
                                         size="small"
                                         min={1}
-                                        max={Math.max(
-                                            1,
-                                            stockOf(line.addOnId),
-                                        )}
+                                        max={Math.max(1, stockOf(line.addOnId))}
                                         value={line.quantity}
                                         onChange={(v) =>
                                             setLineQty(

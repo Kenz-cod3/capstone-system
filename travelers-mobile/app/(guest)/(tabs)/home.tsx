@@ -7,7 +7,6 @@ import {
   StatusBar,
   ScrollView,
   Dimensions,
-  ActivityIndicator,
   RefreshControl,
   BackHandler,
   Alert,
@@ -27,6 +26,8 @@ import api from "@/services/api";
 import { useLocalSearchParams } from "expo-router";
 import { registerForPushNotificationsAsync } from "@/services/notifications";
 
+import PageLoader from "@/components/PageLoader";
+
 const { width } = Dimensions.get("window");
 
 const CARD_WIDTH = width - 56;
@@ -45,6 +46,11 @@ export default function Home() {
   const [isNavigating, setIsNavigating] = useState(false);
   const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
   const [hasUnreadMessages, setHasUnreadMessages] = useState(false);
+  const [hasUnsettled, setHasUnsettled] = useState(false);
+  const [chatLoading, setChatLoading] = useState(false);
+
+  // ✅ Prevent refetch + loader flash on every focus
+  const hasLoadedRef = useRef(false);
 
   const scrollViewRef = useRef<ScrollView>(null);
   const params = useLocalSearchParams();
@@ -97,6 +103,9 @@ export default function Home() {
 
   useEffect(() => {
     if (!isLoaded || !token) return;
+    if (hasLoadedRef.current) return; // ✅ only fetch once
+
+    hasLoadedRef.current = true;
 
     fetchRooms();
 
@@ -209,6 +218,33 @@ export default function Home() {
   }, [user]);
 
   // =====================================================
+  // CHECK UNSETTLED DAMAGE FEES
+  // =====================================================
+
+  const checkUnsettled = useCallback(async () => {
+    if (!user || user.role !== "guest") return;
+
+    try {
+      const res = await api.get("/incidents/my-unsettled");
+      const list = Array.isArray(res.data) ? res.data : [];
+
+      setHasUnsettled(list.length > 0);
+    } catch (e) {
+      console.log("unsettled check error:", e);
+    }
+  }, [user]);
+
+  useFocusEffect(
+    useCallback(() => {
+      checkUnsettled();
+
+      const interval = setInterval(checkUnsettled, 5000);
+
+      return () => clearInterval(interval);
+    }, [checkUnsettled]),
+  );
+
+  // =====================================================
   // FETCH ROOMS
   // =====================================================
 
@@ -271,7 +307,6 @@ export default function Home() {
     const filtered = allRooms.filter((room) => {
       const status = String(room.status || "").toLowerCase();
 
-      // ✅ Hindi lang maintenance — kasi ang guest ay nag-book for future dates
       const isBookable = status !== "maintenance";
 
       const roomNumber = String(room.room_number ?? "").toLowerCase();
@@ -304,8 +339,40 @@ export default function Home() {
   }, [debouncedSearch, allRooms]);
 
   // =====================================================
-  // FORMAT PRICE
+  // OPEN CHAT (front desk)
   // =====================================================
+
+  const openChat = async () => {
+    if (chatLoading) return;
+
+    setChatLoading(true);
+
+    try {
+      const res = await api.get("/chat/front-desk");
+      const u = res.data?.user;
+
+      if (!u) {
+        Alert.alert("Unavailable", "No one is available right now.");
+        return;
+      }
+
+      setHasUnreadMessages(false);
+
+      router.push({
+        pathname: "/chat/[userId]",
+        params: {
+          userId: String(u.id),
+          name: [u.first_name, u.last_name].filter(Boolean).join(" "),
+          fallback: res.data?.is_fallback ? "1" : "0",
+        },
+      });
+    } catch (e) {
+      console.log("open chat error:", e);
+      Alert.alert("Error", "Unable to open chat. Please try again.");
+    } finally {
+      setChatLoading(false);
+    }
+  };
 
   const formatPrice = (price: number) =>
     new Intl.NumberFormat("en-PH", {
@@ -365,48 +432,58 @@ export default function Home() {
   // NAVIGATE TO ROOM
   // =====================================================
 
-  const navigateToRoom = (item: any) => {
+  const navigateToRoom = async (item: any) => {
     if (isNavigating) return;
 
     setIsNavigating(true);
 
-    router.push({
-      pathname: "/bookings/details",
-      params: {
-        room: JSON.stringify(item),
-      },
-    });
+    try {
+      try {
+        const res = await api.get("/incidents/my-unsettled");
+        const list = Array.isArray(res.data) ? res.data : [];
 
-    setTimeout(() => {
-      setIsNavigating(false);
-    }, 500);
+        if (list.length > 0) {
+          setHasUnsettled(true);
+          router.replace("/incidents/pay");
+          return;
+        }
+      } catch (e) {
+        // check failed: allow navigation, backend will block the booking anyway
+        console.log("unsettled check error:", e);
+      }
+
+      router.push({
+        pathname: "/bookings/details",
+        params: {
+          room: JSON.stringify(item),
+        },
+      });
+    } finally {
+      setTimeout(() => {
+        setIsNavigating(false);
+      }, 500);
+    }
   };
 
   // =====================================================
-  // LOADING SCREEN
+  // PAGE LOADER (first load only)
+  // ✅ backgroundColor matches Home page exactly
   // =====================================================
 
-  if (!isLoaded || loading) {
+  if (!isLoaded || (loading && !refreshing)) {
     return (
-      <View className="flex-1 justify-center items-center bg-[#faf8f3]">
+      <View style={{ flex: 1, backgroundColor: "#faf8f3" }}>
         <StatusBar
           barStyle="dark-content"
           backgroundColor="transparent"
           translucent
         />
 
-        <View className="w-16 h-16 rounded-full border border-[#1a4a35]/20 justify-center items-center mb-5">
-          <ActivityIndicator size="large" color="#1a4a35" />
-        </View>
-
-        <Text
-          className="text-[#1a4a35] text-base tracking-widest uppercase"
-          style={{
-            fontFamily: "Georgia",
-          }}
-        >
-          Preparing your stay
-        </Text>
+        <PageLoader
+          label="Preparing your stay..."
+          size={120}
+          backgroundColor="#faf8f3"
+        />
       </View>
     );
   }
@@ -945,9 +1022,14 @@ export default function Home() {
                           activeOpacity={0.85}
                           onPress={() => navigateToRoom(item)}
                           className="rounded-2xl overflow-hidden"
+                          style={{ opacity: hasUnsettled ? 0.85 : 1 }}
                         >
                           <LinearGradient
-                            colors={["#1a4a35", "#0d2e1f"]}
+                            colors={
+                              hasUnsettled
+                                ? ["#9ca3af", "#6b7280"]
+                                : ["#1a4a35", "#0d2e1f"]
+                            }
                             start={{ x: 0, y: 0 }}
                             end={{ x: 1, y: 0 }}
                             className="flex-row items-center justify-center py-3.5 gap-2"
@@ -956,7 +1038,7 @@ export default function Home() {
                               className="text-white text-sm tracking-widest uppercase"
                               style={{ fontFamily: "Georgia" }}
                             >
-                              Reserve Room
+                              {hasUnsettled ? "Pay Damage Fee" : "Reserve Room"}
                             </Text>
 
                             <Ionicons
@@ -978,19 +1060,8 @@ export default function Home() {
 
       {/* FLOATING CHAT BUTTON */}
       <TouchableOpacity
-        onPress={() => {
-          if (isNavigating) return;
-
-          setIsNavigating(true);
-
-          setHasUnreadMessages(false);
-
-          router.push("/chat/1");
-
-          setTimeout(() => {
-            setIsNavigating(false);
-          }, 1000);
-        }}
+        onPress={openChat}
+        disabled={chatLoading}
         activeOpacity={0.85}
         style={{
           position: "absolute",

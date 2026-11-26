@@ -6,7 +6,15 @@ interface Shift {
     opened_at: string;
     starting_cash: number;
     expected_cash: number;
+    drawer_cash?: number;
+    department?: string;
     handled_bookings: number;
+    remitted?: boolean;
+    remittance?: {
+        counted_cash: number;
+        remit_amount: number;
+        float_kept: number;
+    } | null;
 }
 
 interface CloseShiftModalProps {
@@ -64,7 +72,6 @@ export default function CloseShiftModal({
     return (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 px-4">
             <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
-
                 {/* Header */}
                 <div className="mb-5">
                     <div className="mb-2 flex items-center gap-2">
@@ -76,8 +83,8 @@ export default function CloseShiftModal({
                     </div>
 
                     <p className="text-sm leading-6 text-gray-500">
-                        Your shift is currently open. Please review the
-                        shift details before logging out.
+                        Your shift is currently open. Please review the shift
+                        details before logging out.
                     </p>
                 </div>
 
@@ -88,62 +95,55 @@ export default function CloseShiftModal({
                     </p>
 
                     <div className="space-y-3">
-
-                        {/* Shift Number */}
                         <div className="flex justify-between gap-4">
                             <span className="text-sm text-gray-500">
                                 Shift Number
                             </span>
-
                             <span className="text-right text-sm font-semibold text-gray-900">
                                 {shift.shift_number}
                             </span>
                         </div>
 
-                        {/* Opened Date */}
                         <div className="flex justify-between gap-4">
                             <span className="text-sm text-gray-500">
                                 Opened Date
                             </span>
-
                             <span className="text-right text-sm font-medium text-gray-700">
                                 {formatDate(shift.opened_at)}
                             </span>
                         </div>
 
-                        {/* Starting Cash */}
                         <div className="flex justify-between gap-4">
                             <span className="text-sm text-gray-500">
                                 Starting Cash
                             </span>
-
                             <span className="text-sm font-semibold text-green-600">
                                 ₱{formatMoney(shift.starting_cash)}
                             </span>
                         </div>
 
-                        {/* Expected Cash */}
                         <div className="flex justify-between gap-4">
                             <span className="text-sm text-gray-500">
                                 Expected Cash
                             </span>
-
                             <span className="text-sm font-semibold text-green-600">
-                                ₱{formatMoney(shift.expected_cash)}
+                                ₱
+                                {formatMoney(
+                                    shift.drawer_cash ?? shift.expected_cash,
+                                )}
                             </span>
                         </div>
 
-                        {/* Handled Bookings */}
                         <div className="flex justify-between gap-4">
                             <span className="text-sm text-gray-500">
-                                Handled Bookings
+                                {shift.department === "restaurant"
+                                    ? "Handled Orders"
+                                    : "Handled Bookings"}
                             </span>
-
                             <span className="text-sm font-semibold text-gray-900">
                                 {shift.handled_bookings || 0}
                             </span>
                         </div>
-
                     </div>
                 </div>
 
@@ -154,41 +154,67 @@ export default function CloseShiftModal({
                     </p>
 
                     <div className="space-y-3">
-
-                        {/* Close Date */}
                         <div className="flex justify-between gap-4">
                             <span className="text-sm text-gray-500">
                                 Close Date
                             </span>
-
                             <span className="text-right text-sm font-medium text-gray-700">
                                 {closeDate}
                             </span>
                         </div>
 
-                        {/* Closing Cash */}
-                        <div className="flex justify-between gap-4">
-                            <span className="text-sm text-gray-500">
-                                Closing Cash
-                            </span>
+                        {shift.remitted && shift.remittance ? (
+                            <>
+                                <div className="flex justify-between gap-4">
+                                    <span className="text-sm text-gray-500">
+                                        Remitted
+                                    </span>
+                                    <span className="text-sm font-bold text-emerald-600">
+                                        ₱
+                                        {formatMoney(
+                                            shift.remittance.remit_amount,
+                                        )}
+                                    </span>
+                                </div>
 
-                            <span className="text-sm font-bold text-red-600">
-                                ₱{formatMoney(shift.expected_cash)}
-                            </span>
-                        </div>
-
+                                <div className="flex justify-between gap-4 border-t border-red-200 pt-3">
+                                    <span className="text-sm font-medium text-gray-700">
+                                        Cash in Drawer
+                                    </span>
+                                    <span className="text-sm font-bold text-gray-900">
+                                        ₱
+                                        {formatMoney(
+                                            shift.drawer_cash ??
+                                                shift.remittance.float_kept,
+                                        )}
+                                    </span>
+                                </div>
+                            </>
+                        ) : (
+                            <div className="flex justify-between gap-4">
+                                <span className="text-sm text-gray-500">
+                                    Closing Cash
+                                </span>
+                                <span className="text-sm font-bold text-red-600">
+                                    ₱
+                                    {formatMoney(
+                                        shift.drawer_cash ??
+                                            shift.expected_cash,
+                                    )}
+                                </span>
+                            </div>
+                        )}
                     </div>
 
                     <p className="mt-3 text-xs leading-5 text-gray-500">
-                        Closing cash is automatically based on the
-                        expected cash for this shift.
+                        {shift.remitted
+                            ? "Cash for this shift has been remitted. The amount in the drawer will be the next shift's starting cash."
+                            : "Closing cash is automatically based on the expected cash for this shift."}
                     </p>
                 </div>
 
                 {/* Buttons */}
                 <div className="mt-5 flex gap-3">
-
-                    {/* Cancel */}
                     <button
                         type="button"
                         onClick={onClose}
@@ -197,7 +223,6 @@ export default function CloseShiftModal({
                         Cancel
                     </button>
 
-                    {/* Close & Logout */}
                     <button
                         type="button"
                         onClick={onLogout}
@@ -205,7 +230,6 @@ export default function CloseShiftModal({
                     >
                         Close & Logout
                     </button>
-
                 </div>
             </div>
         </div>

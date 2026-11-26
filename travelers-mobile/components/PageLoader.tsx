@@ -3,7 +3,7 @@ import { View, Text, Image, Animated, Easing, StyleSheet } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 
 // Adjust this path to where your logo really is, relative to this file
-const logo = require("../assets/logo.png");
+const logo = require("../assets/logoL.png");
 
 const GREEN = "#14966E";
 const GOLD = "#C9A227";

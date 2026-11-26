@@ -22,6 +22,7 @@ use App\Events\DashboardUpdated;
 
 use App\Events\NotificationCreated;
 use App\Models\BookedRoom;
+use App\Models\RoomIncident;
 use App\Models\StaffActivityLog;
 use App\Models\User;
 
@@ -340,6 +341,24 @@ class BookingController extends Controller
 
             'bank_reference' => 'nullable|string',
         ]);
+
+        // BLOCK: may unsettled damage pa ang guest
+        $unsettled = RoomIncident::with('room:id,room_number')
+            ->where('report_type', 'damaged')
+            ->whereNull('settled_at')
+            ->whereHas('booking', fn($q) => $q->where('user_id', Auth::id()))
+            ->get();
+
+        if ($unsettled->isNotEmpty()) {
+            $total = $unsettled->sum(fn($i) => (float) ($i->damage_cost ?? 0));
+
+            return response()->json([
+                'message' => 'You have an unsettled damage fee'
+                    . ($total > 0 ? ' of ₱' . number_format($total, 2) : '')
+                    . '. Please settle it at the front desk before booking again.',
+                'unsettled_damages' => $unsettled,
+            ], 422);
+        }
 
         $roomIds = collect($validated['rooms'])
             ->pluck('room_id')
@@ -730,6 +749,26 @@ class BookingController extends Controller
                 return response()->json([
                     'message' => 'QR Ph payment is still pending. Wait for confirmation or switch to cash.'
                 ], 409);
+            }
+
+            // BLOCK: may unsettled damage pa ang guest
+            $hasUnsettledDamage = RoomIncident::where('report_type', 'damaged')
+                ->whereNull('settled_at')
+                ->whereHas('booking', function ($q) use ($booking) {
+                    if ($booking->walk_in_guest_id) {
+                        $q->where('walk_in_guest_id', $booking->walk_in_guest_id);
+                    } elseif ($booking->user_id) {
+                        $q->where('user_id', $booking->user_id);
+                    } else {
+                        $q->whereRaw('1 = 0');
+                    }
+                })
+                ->exists();
+
+            if ($hasUnsettledDamage) {
+                return response()->json([
+                    'message' => 'This guest has an unsettled damage fee. Please settle it first before checking in.'
+                ], 422);
             }
 
             $occupiedRooms = [];

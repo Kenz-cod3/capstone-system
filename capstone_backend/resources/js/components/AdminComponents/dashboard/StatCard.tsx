@@ -1,61 +1,62 @@
-import React, { useEffect, useRef } from "react";
+import React from "react";
 import { ArrowUpRight, ArrowDownRight } from "lucide-react";
 import CountUp from "react-countup";
+
+type Rounded = "none" | "sm" | "md" | "lg" | "xl" | "2xl" | "3xl";
+
+interface StatCardProps {
+    label: string;
+    value: string;
+    change?: string;
+    trend?: "up" | "down" | "neutral";
+    kind?: "money" | "percent" | "count";
+    rounded?: Rounded;
+}
+
+const roundedClasses: Record<Rounded, string> = {
+    none: "rounded-none",
+    sm: "rounded-sm",
+    md: "rounded-md",
+    lg: "rounded-lg",
+    xl: "rounded-xl",
+    "2xl": "rounded-2xl",
+    "3xl": "rounded-3xl",
+};
 
 export default function StatCard({
     label,
     value,
     change,
-    trend,
-    rounded = "xl", // rounded: 'none' | 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl'
-}: any) {
+    trend = "neutral",
+    kind = "count",
+    rounded = "xl",
+}: StatCardProps) {
+    const isMoney = kind === "money";
+    const isPercent = kind === "percent";
+    const isPlaceholder = value === "---------";
 
-    // include Profit
-    const isMoney =
-        label === "Total Revenue" ||
-        label === "Total Expenses" ||
-        label === "Total Profit";
+    const numericValue =
+        parseFloat(String(value).replace(/[^0-9.-]+/g, "")) || 0;
 
-    const numericValue = isMoney
-        ? parseFloat(
-            String(value).replace(/[^0-9.-]+/g, "")
-        ) || 0
-        : Number(value) || 0;
+    const decimals = numericValue % 1 !== 0 ? 2 : 0;
 
-    const prevValueRef = useRef<number>(numericValue);
-    const previousValue = prevValueRef.current;
-
-    const shouldAnimate =
-        Math.abs(previousValue - numericValue) > 0.01;
-
-    useEffect(() => {
-        if (isMoney) {
-            prevValueRef.current = numericValue;
-        }
-    }, [numericValue]);
-
-    // Rounded classes mapping
-    const roundedClasses = {
-        none: "rounded-none",
-        sm: "rounded-sm",
-        md: "rounded-md",
-        lg: "rounded-lg",
-        xl: "rounded-xl",
-        "2xl": "rounded-2xl",
-        "3xl": "rounded-3xl",
-    };
+    const badgeColor =
+        trend === "up"
+            ? "bg-emerald-50 text-emerald-600"
+            : trend === "down"
+              ? "bg-red-50 text-red-600"
+              : "bg-gray-100 text-gray-500";
 
     return (
-        <div className={`bg-white ${roundedClasses[rounded as keyof typeof roundedClasses] || roundedClasses.xl} p-4 border border-gray-200 shadow-sm hover:shadow-md transition flex flex-col`}>
+        <div
+            className={`bg-white ${roundedClasses[rounded] || roundedClasses.xl} p-4 border border-gray-200 shadow-sm hover:shadow-md transition flex flex-col`}
+        >
             {/* TOP */}
-            <div className="flex justify-end">
+            <div className="flex justify-end min-h-[22px]">
                 <div
-                    className={`flex items-center gap-1 text-xs font-medium ${trend === "up"
-                        ? "text-emerald-600"
-                        : trend === "down"
-                            ? "text-red-600"
-                            : "text-gray-400"
-                        }`}
+                    className={`flex items-center gap-1 text-xs font-medium rounded-full px-2 py-0.5 ${
+                        !change ? "hidden" : badgeColor
+                    }`}
                 >
                     {trend === "up" ? (
                         <ArrowUpRight className="h-3 w-3" />
@@ -69,26 +70,22 @@ export default function StatCard({
             {/* VALUE */}
             <div className="mt-1">
                 <p className="text-2xl relative top-6 font-semibold text-gray-800">
-                    {isMoney ? (
-                        shouldAnimate ? (
-                            <CountUp
-                                start={previousValue}
-                                end={numericValue}
-                                duration={1}
-                                separator=","
-                                prefix="₱ "
-                            />
-                        ) : (
-                            `₱ ${numericValue.toLocaleString()}`
-                        )
+                    {isPlaceholder ? (
+                        "---------"
                     ) : (
-                        value
+                        <CountUp
+                            end={numericValue}
+                            decimals={decimals}
+                            duration={1.2}
+                            separator=","
+                            prefix={isMoney ? "₱ " : ""}
+                            suffix={isPercent ? "%" : ""}
+                            preserveValue
+                        />
                     )}
                 </p>
 
-                <p className="text-xs text-gray-500 relative top-3">
-                    {label}
-                </p>
+                <p className="text-xs text-gray-500 relative top-3">{label}</p>
             </div>
         </div>
     );

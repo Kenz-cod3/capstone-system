@@ -116,12 +116,13 @@ function FloatingInput({
                     onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                         onChange(e.target.value)
                     }
+                    // 👇 Inayos ang outline at solid white bg
                     className={`peer w-full h-12 pl-9 ${
                         trailing ? "pr-9" : "pr-3"
-                    } rounded-lg border bg-white text-[#1B2B27] outline-none transition-colors focus:ring-0 ${
+                    } rounded-lg border border-[#1B2B27]/30 bg-[#ffffff] text-[#1B2B27] outline-none transition-colors focus:ring-1 focus:ring-[#C89B5A] ${
                         error
-                            ? "border-red-400 focus:border-red-500"
-                            : "border-[#1B2B27]/12 focus:border-[#C89B5A]"
+                            ? "border-red-400 focus:border-red-500 focus:ring-red-500"
+                            : "focus:border-[#C89B5A]"
                     }`}
                 />
                 <span
@@ -135,13 +136,14 @@ function FloatingInput({
                 </span>
                 <label
                     htmlFor={id}
-                    className={`absolute left-9 top-1/2 -translate-y-1/2 bg-white px-1 text-sm transition-all duration-150 pointer-events-none
+                    // 👇 Inayos ang label bg
+                    className={`absolute left-9 top-1/2 -translate-y-1/2 bg-[#ffffff] px-1 text-sm transition-all duration-150 pointer-events-none
                         peer-focus:top-0 peer-focus:left-3 peer-focus:text-xs
                         peer-[:not(:placeholder-shown)]:top-0 peer-[:not(:placeholder-shown)]:left-3 peer-[:not(:placeholder-shown)]:text-xs
                         ${
                             error
                                 ? "text-red-400 peer-focus:text-red-500 peer-[:not(:placeholder-shown)]:text-red-400"
-                                : "text-[#1B2B27]/45 peer-focus:text-[#C89B5A] peer-[:not(:placeholder-shown)]:text-[#1B2B27]/45"
+                                : "text-[#1B2B27]/60 peer-focus:text-[#C89B5A] peer-[:not(:placeholder-shown)]:text-[#1B2B27]/60"
                         }`}
                 >
                     {label}
@@ -388,6 +390,7 @@ export default function Register() {
             className="min-h-dvh flex flex-col bg-[#F7F4EF] text-[#1B2B27] antialiased"
             style={{
                 fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
+                colorScheme: "light", // 👈 Pinipigilan ang browser na gawing dark ang fields
             }}
         >
             <style>{`
@@ -767,7 +770,8 @@ export default function Register() {
                                             onFocus={(
                                                 e: React.FocusEvent<HTMLInputElement>,
                                             ) => e.target.select()}
-                                            className="h-12 w-10 sm:h-14 sm:w-11 text-center text-xl font-semibold rounded-lg border border-[#1B2B27]/12 bg-white text-[#1B2B27] outline-none transition-colors focus:border-[#C89B5A] focus:ring-0"
+                                            // 👇 Inayos ang outline at solid white bg
+                                            className="h-12 w-10 sm:h-14 sm:w-11 text-center text-xl font-semibold rounded-lg border border-[#1B2B27]/30 bg-[#ffffff] text-[#1B2B27] outline-none transition-colors focus:border-[#C89B5A] focus:ring-1 focus:ring-[#C89B5A]"
                                         />
                                     ))}
                                 </div>
@@ -834,18 +838,6 @@ export default function Register() {
                     </div>
                 </div>
             </div>
-
-            {/* <footer
-                className="py-6 text-center"
-                style={{
-                    paddingBottom: "max(1.5rem, env(safe-area-inset-bottom))",
-                }}
-            >
-                <p className="text-[12px] text-[#1B2B27]/40">
-                    © {new Date().getFullYear()} Travelers Inn. All rights
-                    reserved.
-                </p>
-            </footer> */}
         </div>
     );
 }

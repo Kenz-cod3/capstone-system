@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   View,
   Text,
@@ -10,6 +16,7 @@ import {
   Modal,
   Animated,
   Easing,
+  Alert,
 } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import {
@@ -19,7 +26,12 @@ import {
 import { useRouter } from "expo-router";
 import api from "@/services/api";
 import { useAuthStore } from "@/store/authStore";
-import { ArrowLeft, CheckCircle2, Trash2 } from "lucide-react-native";
+import {
+  ArrowLeft,
+  CheckCheck,
+  CheckCircle2,
+  Trash2,
+} from "lucide-react-native";
 import { Swipeable } from "react-native-gesture-handler";
 
 import PageLoader from "@/components/PageLoader";
@@ -46,6 +58,10 @@ type NotificationItem = {
   is_read: boolean | number;
   created_at?: string;
 };
+
+type ListEntry =
+  | { type: "header"; key: string; label: string }
+  | { type: "item"; key: string; item: NotificationItem };
 
 /* =========================================================
    FORMAT HELPERS
@@ -85,67 +101,98 @@ const timeAgo = (value?: string | null) => {
   return `${days}d`;
 };
 
+// Section label: Now / Today / Yesterday / full date
+const getGroupLabel = (value?: string | null) => {
+  if (!value) return "Earlier";
+
+  const date = new Date(value);
+  if (isNaN(date.getTime())) return "Earlier";
+
+  const diff = Date.now() - date.getTime();
+  if (diff < 60 * 60 * 1000) return "Now"; // within the last hour
+
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const today = startOfToday.getTime();
+
+  if (date.getTime() >= today) return "Today";
+  if (date.getTime() >= today - 24 * 60 * 60 * 1000) return "Yesterday";
+
+  return date.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+};
+
 /* =========================================================
    ANIMATED ROW COMPONENT
-   ─ Real component so React hooks are legal.
-   ─ Each row owns its own Animated values.
-   ─ `index` controls the stagger delay (sunod-sunod).
-   ─ `runKey` re-triggers the entrance (refresh / show all).
+   ─ Decides ONCE, at mount, whether to play the entrance.
+   ─ Never resets a row back to opacity 0 after mount, so
+     re-renders (swipe, mark-as-read, delete…) can never
+     make a notification disappear.
 ========================================================= */
 
 type AnimatedRowProps = {
+  id: number;
   index: number;
-  runKey: number;
+  animatedIds: Set<number>;
   children: React.ReactNode;
 };
 
 const AnimatedNotificationRow = ({
+  id,
   index,
-  runKey,
+  animatedIds,
   children,
 }: AnimatedRowProps) => {
-  const opacity = useRef(new Animated.Value(0)).current;
-  const translateY = useRef(new Animated.Value(26)).current;
-  const scale = useRef(new Animated.Value(0.94)).current;
+  // Lazy state → computed one time at mount, no side effects in render.
+  const [shouldAnimate] = useState(() => !animatedIds.has(id));
+
+  const opacity = useRef(new Animated.Value(shouldAnimate ? 0 : 1)).current;
+  const translateY = useRef(new Animated.Value(shouldAnimate ? 18 : 0)).current;
 
   useEffect(() => {
-    opacity.setValue(0);
-    translateY.setValue(26);
-    scale.setValue(0.94);
+    animatedIds.add(id);
 
-    // sunod-sunod: 90ms stagger between rows, capped at 900ms
-    const baseDelay = Math.min(index * 90, 900);
+    if (!shouldAnimate) return;
 
-    Animated.parallel([
+    // sunod-sunod stagger (capped)
+    const delay = Math.min(index, 8) * 70;
+
+    const animation = Animated.parallel([
       Animated.timing(opacity, {
         toValue: 1,
-        duration: 360,
-        delay: baseDelay,
-        easing: Easing.out(Easing.cubic),
+        duration: 320,
+        delay,
+        easing: Easing.out(Easing.quad),
         useNativeDriver: true,
       }),
       Animated.timing(translateY, {
         toValue: 0,
-        duration: 420,
-        delay: baseDelay,
+        duration: 360,
+        delay,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
-      Animated.spring(scale, {
-        toValue: 1,
-        delay: baseDelay,
-        friction: 6,
-        tension: 70,
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [runKey, index]);
+    ]);
+
+    animation.start();
+
+    return () => {
+      animation.stop();
+      // never leave a row stuck invisible
+      opacity.setValue(1);
+      translateY.setValue(0);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <Animated.View
       style={{
         opacity,
-        transform: [{ translateY }, { scale }],
+        transform: [{ translateY }],
       }}
     >
       {children}
@@ -167,7 +214,6 @@ export default function HousekeeperNotification() {
   const [rooms, setRooms] = useState<RoomTask[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [showAll, setShowAll] = useState(false);
 
   const [selected, setSelected] = useState<RoomTask | null>(null);
   const [selectedNotification, setSelectedNotification] =
@@ -175,15 +221,16 @@ export default function HousekeeperNotification() {
   const [modalVisible, setModalVisible] = useState(false);
 
   const [deletingId, setDeletingId] = useState<number | null>(null);
-  const [openedSwipeableId, setOpenedSwipeableId] = useState<number | null>(
+  const [bulkLoading, setBulkLoading] = useState<"read" | "remove" | null>(
     null,
   );
 
   // ✅ Prevent refetch + loader flash on every focus
   const hasLoadedRef = useRef(false);
 
-  // ✅ Animation trigger — bumped after data lands / refresh / show all
-  const [animationKey, setAnimationKey] = useState(0);
+  // ✅ IDs whose entrance animation already played. Rows read this ONCE
+  //    when they mount, so re-renders can never replay / hide a row.
+  const animatedIdsRef = useRef<Set<number>>(new Set());
 
   const swipeableRefs = useRef<{ [key: string]: Swipeable | null }>({});
 
@@ -222,10 +269,6 @@ export default function HousekeeperNotification() {
         : (notificationsRes.data?.data ?? []);
 
       setNotifications(notificationsData);
-
-      // ✅ Bump on the NEXT tick so FlatList mounts rows first,
-      // then the sunod-sunod entrance runs on real mounted rows.
-      setTimeout(() => setAnimationKey((k) => k + 1), 40);
     } catch (error: any) {
       console.log(
         "Error fetching notifications:",
@@ -273,6 +316,10 @@ export default function HousekeeperNotification() {
           item.id === notification.id ? { ...item, is_read: true } : item,
         ),
       );
+
+      // NOTE: intentionally do NOT bump renderTick / animationKey here.
+      // This is what was causing "balik balik" — marking as read re-rendered
+      // the list and replayed the entrance.
     } catch (error: any) {
       console.log(
         "Error marking notification as read:",
@@ -295,8 +342,11 @@ export default function HousekeeperNotification() {
 
       await api.delete(`/notifications/${id}`);
 
+      // Remove from the animated set so if the same ID ever comes
+      // back, it's treated as "new" again.
+      animatedIdsRef.current.delete(id);
+
       setNotifications((prev) => prev.filter((item) => item.id !== id));
-      setOpenedSwipeableId(null);
     } catch (error: any) {
       console.log(
         "DELETE NOTIFICATION ERROR:",
@@ -305,6 +355,85 @@ export default function HousekeeperNotification() {
     } finally {
       setDeletingId(null);
     }
+  };
+
+  /* =======================================================
+     BULK ACTIONS  (mark all as read / remove all)
+     Uses the same per-item endpoints as single actions.
+  ======================================================= */
+
+  const markAllRead = async () => {
+    const unreadItems = notifications.filter(isUnread);
+    if (unreadItems.length === 0 || bulkLoading) return;
+
+    try {
+      setBulkLoading("read");
+
+      const results = await Promise.allSettled(
+        unreadItems.map((n) => api.put(`/notifications/${n.id}/read`)),
+      );
+
+      const doneIds = new Set<number>();
+      results.forEach((r, i) => {
+        if (r.status === "fulfilled") doneIds.add(unreadItems[i].id);
+      });
+
+      setNotifications((prev) =>
+        prev.map((n) => (doneIds.has(n.id) ? { ...n, is_read: true } : n)),
+      );
+    } catch (error: any) {
+      console.log("MARK ALL READ ERROR:", error?.message || error);
+    } finally {
+      setBulkLoading(null);
+    }
+  };
+
+  const removeAll = () => {
+    if (notifications.length === 0 || bulkLoading) return;
+
+    const count = notifications.length;
+
+    Alert.alert(
+      "Remove all notifications",
+      `Are you sure you want to remove all ${count} notification${count !== 1 ? "s" : ""}? This action cannot be undone.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Remove all",
+          style: "destructive",
+          onPress: async () => {
+            const targets = [...notifications];
+
+            try {
+              setBulkLoading("remove");
+
+              Object.keys(swipeableRefs.current).forEach((key) =>
+                swipeableRefs.current[key]?.close(),
+              );
+
+              const results = await Promise.allSettled(
+                targets.map((n) => api.delete(`/notifications/${n.id}`)),
+              );
+
+              const removedIds = new Set<number>();
+              results.forEach((r, i) => {
+                if (r.status === "fulfilled") removedIds.add(targets[i].id);
+              });
+
+              removedIds.forEach((id) => animatedIdsRef.current.delete(id));
+
+              setNotifications((prev) =>
+                prev.filter((n) => !removedIds.has(n.id)),
+              );
+            } catch (error: any) {
+              console.log("REMOVE ALL ERROR:", error?.message || error);
+            } finally {
+              setBulkLoading(null);
+            }
+          },
+        },
+      ],
+    );
   };
 
   /* =======================================================
@@ -344,9 +473,32 @@ export default function HousekeeperNotification() {
     });
   };
 
-  const visibleNotifications = showAll
-    ? notifications
-    : notifications.slice(0, 8);
+  // Newest first, grouped into Now / Today / Yesterday / date sections
+  const listData = useMemo<ListEntry[]>(() => {
+    const sorted = [...notifications].sort(
+      (a, b) =>
+        new Date(b.created_at ?? 0).getTime() -
+        new Date(a.created_at ?? 0).getTime(),
+    );
+
+    const out: ListEntry[] = [];
+    let lastLabel = "";
+
+    sorted.forEach((n) => {
+      const label = getGroupLabel(n.created_at);
+
+      if (label !== lastLabel) {
+        out.push({ type: "header", key: `header-${label}`, label });
+        lastLabel = label;
+      }
+
+      out.push({ type: "item", key: `item-${n.id}`, item: n });
+    });
+
+    return out;
+  }, [notifications]);
+
+  const unreadCount = notifications.filter(isUnread).length;
 
   const renderRightActions = (progress: any, dragX: any, id: number) => {
     const isDeleting = deletingId === id;
@@ -361,7 +513,6 @@ export default function HousekeeperNotification() {
       <Animated.View
         style={{
           width: 80,
-          height: 85,
           backgroundColor: "#DC2626",
           justifyContent: "center",
           alignItems: "center",
@@ -404,24 +555,51 @@ export default function HousekeeperNotification() {
 
   /* =======================================================
      RENDER ITEM
-     → wraps each row in <AnimatedNotificationRow>
-       so every row fades in one-by-one (sunod-sunod)
   ======================================================= */
 
   const renderItem = ({
-    item,
+    item: entry,
     index,
   }: {
-    item: NotificationItem;
+    item: ListEntry;
     index: number;
   }) => {
+    if (entry.type === "header") {
+      return (
+        <View
+          style={{
+            paddingHorizontal: 20,
+            paddingTop: 16,
+            paddingBottom: 8,
+          }}
+        >
+          <Text
+            style={{
+              fontSize: 11,
+              fontWeight: "800",
+              color: "#7B8794",
+              letterSpacing: 1,
+              textTransform: "uppercase",
+            }}
+          >
+            {entry.label}
+          </Text>
+        </View>
+      );
+    }
+
+    const item = entry.item;
     const unread = isUnread(item);
 
     const roomNumber =
       item.message.match(/Room\s+(.+?)\s+is ready/)?.[1] ?? "Unknown";
 
     return (
-      <AnimatedNotificationRow index={index} runKey={animationKey}>
+      <AnimatedNotificationRow
+        id={item.id}
+        index={index}
+        animatedIds={animatedIdsRef.current}
+      >
         <Swipeable
           ref={(ref) => {
             if (ref) {
@@ -444,8 +622,6 @@ export default function HousekeeperNotification() {
               }
             });
           }}
-          onSwipeableOpen={() => setOpenedSwipeableId(item.id)}
-          onSwipeableClose={() => setOpenedSwipeableId(null)}
           enableTrackpadTwoFingerGesture
         >
           <View
@@ -604,66 +780,99 @@ export default function HousekeeperNotification() {
             <ArrowLeft size={21} color="#F5F1E6" />
           </TouchableOpacity>
 
-          <Text style={{ fontSize: 22, fontWeight: "800", color: "#FFFFFF" }}>
-            Notifications
-          </Text>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 22, fontWeight: "800", color: "#FFFFFF" }}>
+              Notifications
+            </Text>
+            <Text
+              style={{
+                fontSize: 11,
+                color: "rgba(245,241,230,0.65)",
+                marginTop: 2,
+              }}
+            >
+              Recent housekeeping notifications
+            </Text>
+          </View>
+
+          <View
+            style={{
+              backgroundColor: "rgba(255,255,255,0.12)",
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+              borderRadius: 12,
+              marginLeft: 8,
+            }}
+          >
+            <Text style={{ fontSize: 10, fontWeight: "800", color: "#F5F1E6" }}>
+              {notifications.length} notification
+              {notifications.length !== 1 ? "s" : ""}
+            </Text>
+          </View>
         </View>
       </View>
 
-      {/* SECTION HEADER */}
-      <View
-        style={{
-          paddingHorizontal: 20,
-          paddingTop: 22,
-          paddingBottom: 11,
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-        }}
-      >
-        <View>
-          <Text style={{ fontSize: 18, fontWeight: "800", color: "#0F172A" }}>
-            Notifications
-          </Text>
-          <Text style={{ fontSize: 9, color: "#7B8794", marginTop: 3 }}>
-            Recent housekeeping notifications
-          </Text>
-        </View>
-
+      {/* BULK ACTIONS */}
+      {!loading && notifications.length > 0 && (
         <View
           style={{
-            backgroundColor: "#EAF8F2",
-            paddingHorizontal: 10,
-            paddingVertical: 6,
-            borderRadius: 12,
-          }}
-        >
-          <Text style={{ fontSize: 9, fontWeight: "800", color: "#0B6B4F" }}>
-            {notifications.length} notification
-            {notifications.length !== 1 ? "s" : ""}
-          </Text>
-        </View>
-      </View>
-
-      {/* SHOW ALL / SHOW LESS */}
-      {notifications.length > 5 && (
-        <View
-          style={{
-            alignItems: "flex-end",
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
             paddingHorizontal: 20,
-            marginBottom: 10,
+            paddingTop: 14,
+            paddingBottom: 2,
           }}
         >
           <TouchableOpacity
-            onPress={() => {
-              setShowAll((p) => !p);
-              // sunod-sunod replay for the newly revealed batch
-              setTimeout(() => setAnimationKey((k) => k + 1), 40);
-            }}
+            onPress={markAllRead}
+            disabled={unreadCount === 0 || !!bulkLoading}
             activeOpacity={0.6}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              opacity: unreadCount === 0 ? 0.4 : 1,
+            }}
           >
-            <Text style={{ fontSize: 11, fontWeight: "700", color: "#14966E" }}>
-              {showAll ? "Show Less" : "Show All"}
+            {bulkLoading === "read" ? (
+              <ActivityIndicator size="small" color="#14966E" />
+            ) : (
+              <CheckCheck size={16} color="#14966E" />
+            )}
+            <Text
+              style={{
+                fontSize: 12,
+                fontWeight: "700",
+                color: "#14966E",
+                marginLeft: 6,
+              }}
+            >
+              Mark all as read
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={removeAll}
+            disabled={!!bulkLoading}
+            activeOpacity={0.6}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            style={{ flexDirection: "row", alignItems: "center" }}
+          >
+            {bulkLoading === "remove" ? (
+              <ActivityIndicator size="small" color="#DC2626" />
+            ) : (
+              <Trash2 size={15} color="#DC2626" />
+            )}
+            <Text
+              style={{
+                fontSize: 12,
+                fontWeight: "700",
+                color: "#DC2626",
+                marginLeft: 6,
+              }}
+            >
+              Remove all
             </Text>
           </TouchableOpacity>
         </View>
@@ -682,8 +891,8 @@ export default function HousekeeperNotification() {
         </View>
       ) : (
         <FlatList
-          data={visibleNotifications}
-          keyExtractor={(item) => item.id.toString()}
+          data={listData}
+          keyExtractor={(entry) => entry.key}
           renderItem={renderItem}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingBottom: 30 }}

@@ -35,6 +35,7 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [remember, setRemember] = useState(false);
   const [error, setError] = useState("");
+  const [invalidCredentials, setInvalidCredentials] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
 
   const { setAuth } = useAuthStore();
@@ -66,11 +67,14 @@ export default function Login() {
   }, []);
 
   // Which input is focused?
-  const [focusedField, setFocusedField] = useState<"email" | "password" | null>(null);
+  const [focusedField, setFocusedField] = useState<"email" | "password" | null>(
+    null,
+  );
 
   // Scroll to the focused field so it's always visible above the keyboard
   const scrollToFocused = () => {
-    const target = focusedField === "password" ? passwordRef.current : emailRef.current;
+    const target =
+      focusedField === "password" ? passwordRef.current : emailRef.current;
     if (!target || !scrollRef.current) return;
 
     const handle = findNodeHandle(target);
@@ -104,8 +108,9 @@ export default function Login() {
 
   const handleLogin = async () => {
     setError("");
+    setInvalidCredentials(false);
 
-    if (!email || !password) {
+    if (!email.trim() || !password) {
       setError("Please enter your email and password.");
       return;
     }
@@ -117,14 +122,14 @@ export default function Login() {
       await clearToken();
 
       const res = await login({
-        email,
+        email: email.trim(),
         password,
+        remember,
       });
 
       console.log("LOGIN RESPONSE:", res);
 
       await setAuth(res.user, res.token);
-      await setToken(res.token);
 
       if (res.user.role === "guest") {
         router.replace("/(guest)/(tabs)/home");
@@ -136,7 +141,7 @@ export default function Login() {
 
       const message = e.response?.data?.message;
       const userEmail = e.response?.data?.email || email;
-
+      invalidCredentials;
       if (message?.toLowerCase().includes("verify")) {
         router.replace({
           pathname: "/auth/otp",
@@ -159,6 +164,7 @@ export default function Login() {
         return;
       }
 
+      setInvalidCredentials(true);
       setError(message || "Invalid email or password. Please try again.");
     } finally {
       setLoading(false);
@@ -323,17 +329,27 @@ export default function Login() {
 
               {/* Email */}
               <Text style={styles.fieldLabel}>EMAIL ADDRESS</Text>
-              <View style={styles.inputWrap}>
+              <View
+                style={[
+                  styles.inputWrap,
+                  invalidCredentials && styles.inputWrapInvalid,
+                ]}
+              >
                 <Ionicons
                   name="mail-outline"
                   size={16}
-                  color="rgba(27,43,39,0.4)"
+                  color={invalidCredentials ? "#DC2626" : "rgba(27,43,39,0.4)"}
                   style={{ marginRight: 10 }}
                 />
+
                 <TextInput
                   ref={emailRef}
                   value={email}
-                  onChangeText={setEmail}
+                  onChangeText={(value) => {
+                    setEmail(value);
+                    setInvalidCredentials(false);
+                    setError("");
+                  }}
                   onFocus={() => setFocusedField("email")}
                   onBlur={() => setFocusedField(null)}
                   placeholder="you@example.com"
@@ -352,17 +368,27 @@ export default function Login() {
               <Text style={[styles.fieldLabel, { marginTop: 18 }]}>
                 PASSWORD
               </Text>
-              <View style={styles.inputWrap}>
+              <View
+                style={[
+                  styles.inputWrap,
+                  invalidCredentials && styles.inputWrapInvalid,
+                ]}
+              >
                 <Ionicons
                   name="lock-closed-outline"
                   size={16}
-                  color="rgba(27,43,39,0.4)"
+                  color={invalidCredentials ? "#DC2626" : "rgba(27,43,39,0.4)"}
                   style={{ marginRight: 10 }}
                 />
+
                 <TextInput
                   ref={passwordRef}
                   value={password}
-                  onChangeText={setPassword}
+                  onChangeText={(value) => {
+                    setPassword(value);
+                    setInvalidCredentials(false);
+                    setError("");
+                  }}
                   onFocus={() => setFocusedField("password")}
                   onBlur={() => setFocusedField(null)}
                   placeholder="••••••••"
@@ -375,6 +401,7 @@ export default function Login() {
                   editable={!loading}
                   style={styles.input}
                 />
+
                 <TouchableOpacity
                   onPress={() => setShowPassword((s) => !s)}
                   hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
@@ -422,7 +449,10 @@ export default function Login() {
                   <Text style={styles.rememberText}>Remember me</Text>
                 </TouchableOpacity>
 
-                <TouchableOpacity activeOpacity={0.7}>
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={() => router.push("/auth/forgot-password")}
+                >
                   <Text style={styles.forgotText}>Forgot password?</Text>
                 </TouchableOpacity>
               </View>
@@ -476,9 +506,7 @@ export default function Login() {
                   marginTop: 24,
                 }}
               >
-                <Text style={styles.signupText}>
-                  Don't have an account?{" "}
-                </Text>
+                <Text style={styles.signupText}>Don't have an account? </Text>
                 <TouchableOpacity
                   onPress={() => router.push("/auth/register")}
                   activeOpacity={0.7}
@@ -506,9 +534,7 @@ export default function Login() {
             </View>
 
             {/* ============ DYNAMIC KEYBOARD SPACER ============ */}
-            {keyboardHeight > 0 && (
-              <View style={{ height: keyboardHeight }} />
-            )}
+            {keyboardHeight > 0 && <View style={{ height: keyboardHeight }} />}
           </ScrollView>
         </TouchableWithoutFeedback>
       </KeyboardAvoidingView>
@@ -597,6 +623,10 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 14,
     height: 52,
+  },
+  inputWrapInvalid: {
+    borderColor: "#DC2626",
+    borderWidth: 1.5,
   },
   input: {
     flex: 1,

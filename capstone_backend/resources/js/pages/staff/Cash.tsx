@@ -1,918 +1,572 @@
-import React, { useState, useEffect } from "react";
+// StaffCash.tsx
+import { useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import {
-    Form,
+    AlertTriangle,
+    ChevronLeft,
+    ChevronRight,
+    Pencil,
+    Plus,
+    Receipt,
+    Scale,
+    Trash2,
+    TrendingDown,
+    TrendingUp,
+    X,
+} from "lucide-react";
+
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogHeader,
+    DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
     Select,
-    InputNumber,
-    Space,
-    message,
-    Spin,
-    Table,
-    Popconfirm,
-    Button,
-    Modal,
-    Input,
-} from "antd";
-import { AlertTriangle } from "lucide-react";
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
+
 import api from "@/services/api";
 import { useShift } from "@/components/StaffComponents/ShiftContext";
 
-const { Option } = Select;
-
-const styles = `
-  @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=Playfair+Display:wght@600;700&display=swap');
-
-  .sc-root {
-    min-height: 100vh;
-    font-family: 'DM Sans', sans-serif;
-  }
-
-  .sc-page-header {
-    margin-bottom: 32px;
-  }
-
-  .sc-page-title {
-    font-family: 'Playfair Display', serif;
-    font-size: 28px;
-    font-weight: 700;
-    color: #1a1a18;
-    margin: 0 0 4px 0;
-    letter-spacing: -0.5px;
-  }
-
-  .sc-page-subtitle {
-    font-size: 13px;
-    color: #8a8878;
-    font-weight: 400;
-    letter-spacing: 0.02em;
-  }
-
-  .sc-card {
-    background: #ffffff;
-    border-radius: 16px;
-    border: 1px solid #e8e6df;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.04), 0 4px 16px rgba(0,0,0,0.04);
-    margin-bottom: 24px;
-    overflow: hidden;
-  }
-
-  .sc-card-header {
-    padding: 22px 28px 20px;
-    border-bottom: 1px solid #eeece6;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  .sc-card-title {
-    font-family: 'Playfair Display', serif;
-    font-size: 16px;
-    font-weight: 600;
-    color: #1a1a18;
-    margin: 0;
-  }
-
-  .sc-card-body {
-    padding: 28px;
-  }
-
-  .sc-badge {
-    display: inline-flex;
-    align-items: center;
-    padding: 3px 10px;
-    border-radius: 20px;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-  }
-
-  .sc-badge-edit {
-    background: #fef3e2;
-    color: #c17a00;
-    border: 1px solid #fde5b0;
-  }
-
-  .sc-badge-new {
-    background: #e8f5ee;
-    color: #1e7a45;
-    border: 1px solid #c3e6d1;
-  }
-
-  .sc-form-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: 20px;
-    margin-bottom: 8px;
-  }
-
-  .sc-field-label {
-    display: block;
-    font-size: 11px;
-    font-weight: 600;
-    color: #8a8878;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    margin-bottom: 8px;
-  }
-
-  .sc-segment {
-    display: flex;
-    background: #eeecea;
-    border-radius: 10px;
-    padding: 4px;
-    gap: 2px;
-  }
-
-  .sc-segment-btn {
-    flex: 1;
-    padding: 9px 12px;
-    border: none;
-    border-radius: 7px;
-    font-family: 'DM Sans', sans-serif;
-    font-size: 13px;
-    font-weight: 500;
-    cursor: pointer;
-    transition: all 0.18s ease;
-    background: transparent;
-    color: #6b6960;
-  }
-
-  .sc-segment-btn.active-payin {
-    background: #1a1a18;
-    color: #fff;
-    box-shadow: 0 1px 4px rgba(0,0,0,0.15);
-  }
-
-  .sc-segment-btn.active-payout {
-    background: #b54040;
-    color: #fff;
-    box-shadow: 0 1px 4px rgba(181,64,64,0.25);
-  }
-
-  /* Fixed-height select so text is always vertically centred */
-  .sc-select,
-  .sc-select.ant-select,
-  .sc-select.ant-select-single,
-  .sc-select .ant-select-selector {
-    height: 42px !important;
-  }
-
-  .sc-select {
-    width: 100%;
-  }
-
-  .sc-select .ant-select-selector {
-    border-radius: 15px !important;
-    border: 1.5px solid #e0ddd6 !important;
-    background: #fafaf8 !important;
-    height: 42px !important;
-    min-height: 42px !important;
-    padding: 0 14px !important;
-    font-family: 'DM Sans', sans-serif !important;
-    font-size: 14px !important;
-    color: #1a1a18 !important;
-    box-shadow: none !important;
-    transition: border-color 0.18s !important;
-    display: flex !important;
-    align-items: center !important;
-  }
-
-  .sc-select.ant-select-single .ant-select-selector .ant-select-selection-search {
-    top: 0 !important;
-    bottom: 0 !important;
-    display: flex !important;
-    align-items: center !important;
-  }
-
-  .sc-select.ant-select-single .ant-select-selector .ant-select-selection-search-input {
-    height: 100% !important;
-  }
-
-  .sc-select .ant-select-selector:hover,
-  .sc-select.ant-select-focused .ant-select-selector {
-    border-color: #3eb489 !important;
-    box-shadow: 0 0 0 2px rgba(62,180,137,0.12) !important;
-  }
-
-  .sc-select .ant-select-selection-placeholder {
-    color: #b0ae9f !important;
-    line-height: 40px !important;
-  }
-
-  .sc-select .ant-select-selection-item {
-    line-height: 40px !important;
-    font-weight: 500 !important;
-  }
-
-  .sc-select.ant-select-disabled .ant-select-selector {
-    background: #f5f5f3 !important;
-    color: #c0bdb4 !important;
-    border-color: #e8e6df !important;
-    cursor: not-allowed !important;
-  }
-
-  /* Locked deposit display for pay_in */
-  .sc-locked-category {
-    display: flex;
-    align-items: center;
-    height: 42px;
-    padding: 0 14px;
-    border-radius: 10px;
-    border: 1.5px solid #c3e6d1;
-    background: #f0faf5;
-    color: #1e7a45;
-    font-size: 14px;
-    font-weight: 600;
-    font-family: 'DM Sans', sans-serif;
-    gap: 8px;
-  }
-
-  .sc-locked-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: #3eb489;
-    flex-shrink: 0;
-  }
-
-  /* InputNumber */
-  .sc-input-number {
-    width: 100% !important;
-    border-radius: 10px !important;
-    border: 1.5px solid #e0ddd6 !important;
-    background: #fafaf8 !important;
-    height: 42px !important;
-    min-height: 42px !important;
-    font-family: 'DM Sans', sans-serif !important;
-    font-size: 14px !important;
-    color: #1a1a18 !important;
-    box-shadow: none !important;
-    transition: border-color 0.18s !important;
-    display: flex !important;
-    align-items: center !important;
-  }
-
-  .sc-input-number .ant-input-number-handler-wrap {
-    display: none !important;
-  }
-
-  .sc-input-number:hover,
-  .sc-input-number:focus-within {
-    border-color: #3eb489 !important;
-    box-shadow: 0 0 0 2px rgba(62,180,137,0.12) !important;
-  }
-
-  .sc-input-number .ant-input-number-input {
-    height: 40px !important;
-    padding: 0 14px !important;
-    font-weight: 500 !important;
-    line-height: 40px !important;
-  }
-
-  .sc-input-number .ant-input-number-prefix {
-    color: #8a8878 !important;
-    font-weight: 600 !important;
-    padding-left: 14px !important;
-  }
-
-    /* Textarea */
-  .sc-textarea.ant-input {
-    border-radius: 10px !important;
-    border: 1.5px solid #e0ddd6 !important;
-    background: #fafaf8 !important;
-    font-family: 'DM Sans', sans-serif !important;
-    font-size: 14px !important;
-    padding: 10px 14px !important;
-    box-shadow: none !important;
-  }
-
-  .sc-textarea.ant-input:hover,
-  .sc-textarea.ant-input:focus {
-    border-color: #3eb489 !important;
-    box-shadow: 0 0 0 2px rgba(62,180,137,0.12) !important;
-  }
-
-  .sc-divider {
-    border: none;
-    border-top: 1px solid #eeece6;
-    margin: 20px 0;
-  }
-
-  .sc-person-section {
-    background: #fffdf7;
-    border-radius: 12px;
-    border: 1.5px dashed #e8d9a0;
-    padding: 20px;
-    margin-bottom: 20px;
-    margin-top: 16px;
-  }
-
-  .sc-person-label {
-    font-size: 11px;
-    font-weight: 600;
-    color: #c17a00;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    margin-bottom: 16px;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .sc-person-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: #c17a00;
-  }
-
-  /* Primary button — mint green */
-  .sc-btn-primary {
-    height: 44px;
-    min-width: 200px;
-    border-radius: 10px;
-    background: #3eb489;
-    border: none;
-    font-family: 'DM Sans', sans-serif;
-    font-size: 14px;
-    font-weight: 600;
-    color: #fff;
-    letter-spacing: 0.02em;
-    cursor: pointer;
-    transition: all 0.18s ease;
-    box-shadow: 0 2px 8px rgba(62,180,137,0.28);
-    padding: 0 28px;
-  }
-
-  .sc-btn-primary:hover:not(:disabled) {
-    background: #31a07a;
-    transform: translateY(-1px);
-    box-shadow: 0 4px 14px rgba(62,180,137,0.38);
-  }
-
-  .sc-btn-primary:disabled {
-    opacity: 0.65;
-    cursor: not-allowed;
-  }
-
-  .sc-btn-cancel {
-    height: 32px;
-    padding: 0 14px;
-    border-radius: 8px;
-    border: 1.5px solid #e0ddd6;
-    background: transparent;
-    font-family: 'DM Sans', sans-serif;
-    font-size: 12px;
-    font-weight: 500;
-    color: #6b6960;
-    cursor: pointer;
-    transition: all 0.15s ease;
-  }
-
-  .sc-btn-cancel:hover {
-    border-color: #1a1a18;
-    color: #1a1a18;
-  }
-
-  /* Table */
-  .sc-table .ant-table {
-    font-family: 'DM Sans', sans-serif !important;
-    background: transparent !important;
-    font-size: 13.5px !important;
-  }
-
-  .sc-table .ant-table-thead > tr > th {
-    background: #f8f7f4 !important;
-    border-bottom: 1px solid #e8e6df !important;
-    color: #8a8878 !important;
-    font-size: 10.5px !important;
-    font-weight: 700 !important;
-    letter-spacing: 0.08em !important;
-    text-transform: uppercase !important;
-    padding: 12px 16px !important;
-  }
-
-  .sc-table .ant-table-tbody > tr > td {
-    border-bottom: 1px solid #f2f0eb !important;
-    padding: 14px 16px !important;
-    color: #1a1a18 !important;
-    vertical-align: middle !important;
-  }
-
-  .sc-table .ant-table-tbody > tr:hover > td {
-    background: #f9f8f5 !important;
-  }
-
-  .sc-table .ant-table-tbody > tr:last-child > td {
-    border-bottom: none !important;
-  }
-
-  .sc-tag-payin {
-    display: inline-flex;
-    align-items: center;
-    padding: 3px 10px;
-    border-radius: 6px;
-    background: #e8f5ee;
-    color: #1e7a45;
-    font-size: 11.5px;
-    font-weight: 600;
-    font-family: 'DM Sans', sans-serif;
-  }
-
-  .sc-tag-payout {
-    display: inline-flex;
-    align-items: center;
-    padding: 3px 10px;
-    border-radius: 6px;
-    background: #fdeaea;
-    color: #b54040;
-    font-size: 11.5px;
-    font-weight: 600;
-    font-family: 'DM Sans', sans-serif;
-  }
-
-  .sc-amount-in {
-    font-weight: 700;
-    color: #1e7a45;
-    font-size: 13.5px;
-  }
-
-  .sc-amount-out {
-    font-weight: 700;
-    color: #b54040;
-    font-size: 13.5px;
-  }
-
-  .sc-action-edit {
-    padding: 5px 10px;
-    height: auto;
-    border-radius: 6px;
-    border: 1.5px solid #e0ddd6;
-    background: transparent;
-    font-family: 'DM Sans', sans-serif;
-    font-size: 12px;
-    font-weight: 500;
-    color: #1a1a18;
-    cursor: pointer;
-    transition: all 0.14s ease;
-    display: inline-flex;
-    align-items: center;
-  }
-
-  .sc-action-edit:hover {
-    background: #1a1a18;
-    color: #fff;
-    border-color: #1a1a18;
-  }
-
-  .sc-action-delete {
-    padding: 5px 10px;
-    height: auto;
-    border-radius: 6px;
-    border: 1.5px solid #f0d0d0;
-    background: transparent;
-    font-family: 'DM Sans', sans-serif;
-    font-size: 12px;
-    font-weight: 500;
-    color: #b54040;
-    cursor: pointer;
-    transition: all 0.14s ease;
-    display: inline-flex;
-    align-items: center;
-  }
-
-  .sc-action-delete:hover:not(:disabled) {
-    background: #b54040;
-    color: #fff;
-    border-color: #b54040;
-  }
-
-  .sc-action-delete:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
-  .sc-count-badge {
-    display: inline-flex;
-    align-items: center;
-    padding: 2px 9px;
-    border-radius: 12px;
-    background: #3eb489;
-    color: #fff;
-    font-size: 11px;
-    font-weight: 600;
-    font-family: 'DM Sans', sans-serif;
-    letter-spacing: 0.04em;
-  }
-
-  .sc-table .ant-pagination {
-    font-family: 'DM Sans', sans-serif !important;
-  }
-
-  .sc-table .ant-pagination-item {
-    border-radius: 8px !important;
-    border-color: #e0ddd6 !important;
-    font-family: 'DM Sans', sans-serif !important;
-  }
-
-  .sc-table .ant-pagination-item-active {
-    background: #3eb489 !important;
-    border-color: #3eb489 !important;
-  }
-
-  .sc-table .ant-pagination-item-active a {
-    color: #fff !important;
-  }
-`;
-
+// ─── INTERFACE DEFINITIONS ──────────────────────────────────────────────────────
+interface Category {
+    id: number;
+    name: string;
+}
+
+interface UserRow {
+    id: number;
+    first_name: string;
+    last_name: string;
+    role?: string;
+}
+
+interface Transaction {
+    id: number;
+    type: "pay_in" | "pay_out";
+    amount: number;
+    category_id: number;
+    category?: Category;
+    user?: UserRow;
+    description?: string;
+    created_at: string;
+}
+
+type TxType = "pay_in" | "pay_out";
+
+// ─── SHARED STYLE CONSTANTS (same as admin Cash pages) ──────────────────────────
+const selectTriggerCls =
+    "h-10 w-full gap-2 rounded-md !border !border-slate-200 !bg-white px-3 text-xs font-medium text-slate-700 shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] outline-none transition-[color,box-shadow] hover:!border-slate-300 focus:!border-emerald-500 focus:!ring-[3px] focus:!ring-emerald-500/20 focus-visible:!border-emerald-500 focus-visible:!ring-[3px] focus-visible:!ring-emerald-500/20 data-[state=open]:!border-emerald-500 data-[state=open]:!ring-[3px] data-[state=open]:!ring-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-50";
+const selectContentCls =
+    "rounded-md border border-slate-200 bg-white p-1 shadow-md outline-none ring-0 focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0";
+const selectItemCls =
+    "cursor-pointer rounded-md py-2 pl-2 pr-8 text-xs font-medium text-slate-700 focus:bg-emerald-50 focus:text-emerald-700 data-[state=checked]:font-semibold data-[state=checked]:text-emerald-700";
+const inputCls =
+    "h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-xs text-slate-700 shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] outline-none transition-[color,box-shadow] placeholder:text-slate-400 hover:border-slate-300 focus-visible:border-emerald-500 focus-visible:ring-[3px] focus-visible:ring-emerald-500/20 focus-visible:ring-offset-0";
+const textareaCls =
+    "min-h-[100px] w-full resize-y max-h-[240px] rounded-md border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] outline-none transition-[color,box-shadow] placeholder:text-slate-400 hover:border-slate-300 focus-visible:border-emerald-500 focus-visible:ring-[3px] focus-visible:ring-emerald-500/20 focus-visible:ring-offset-0";
+const labelCls =
+    "text-[10px] font-semibold uppercase tracking-wide text-slate-500";
+const badgeBase =
+    "inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold capitalize";
+const thCls =
+    "px-3 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-500";
+const pageBtnCls =
+    "inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50";
+const primaryBtnCls =
+    "h-9 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60";
+const secondaryBtnCls =
+    "h-9 rounded-lg border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50";
+
+const PER_PAGE_OPTIONS = ["10", "20", "50", "100"];
+const ROLE_OPTIONS = [
+    { value: "staff", label: "Staff" },
+    { value: "housekeeper", label: "Housekeeper" },
+    { value: "cashier", label: "Cashier" },
+];
+
+// ─── HELPERS ────────────────────────────────────────────────────────────────────
+const peso = (n: number | string | null | undefined): string => {
+    const v = Number(n ?? 0);
+    const abs = Math.abs(v).toLocaleString("en-PH", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+    });
+    return `${v < 0 ? "-" : ""}₱${abs}`;
+};
+
+const formatDate = (v?: string | null): string => {
+    if (!v) return "—";
+    const d = new Date(v);
+    if (Number.isNaN(d.getTime())) return "—";
+    return d.toLocaleString("en-PH", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true,
+    });
+};
+
+const fullName = (
+    user?: { first_name?: string; last_name?: string } | null,
+): string => {
+    const name = `${user?.first_name || ""} ${user?.last_name || ""}`.trim();
+    return name || "—";
+};
+
+const errMsg = (e: any, fallback = "Something went wrong"): string => {
+    const data = e?.response?.data;
+    if (data?.errors) {
+        const first = Object.values(data.errors)[0];
+        if (Array.isArray(first) && first[0]) return String(first[0]);
+    }
+    return data?.message || fallback;
+};
+
+// ─── SMALL UI PIECES ────────────────────────────────────────────────────────────
+const TONES = {
+    emerald: "bg-emerald-100 text-emerald-700",
+    red: "bg-red-100 text-red-700",
+    slate: "bg-slate-100 text-slate-600",
+} as const;
+
+function StatCard({
+    icon,
+    tone,
+    label,
+    value,
+    sub,
+    valueCls = "text-slate-900",
+}: {
+    icon: React.ReactNode;
+    tone: keyof typeof TONES;
+    label: string;
+    value: string;
+    sub: string;
+    valueCls?: string;
+}) {
+    return (
+        <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div
+                className={`flex size-10 shrink-0 items-center justify-center rounded-xl ${TONES[tone]}`}
+            >
+                {icon}
+            </div>
+            <div className="min-w-0">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                    {label}
+                </p>
+                <p
+                    className={`truncate text-lg font-bold tabular-nums ${valueCls}`}
+                >
+                    {value}
+                </p>
+                <p className="text-[11px] text-slate-500">{sub}</p>
+            </div>
+        </div>
+    );
+}
+
+// Bar-style spinner (12 bars that fade around a circle)
+function BarSpinner({ className = "size-4" }: { className?: string }) {
+    return (
+        <svg
+            viewBox="0 0 24 24"
+            role="status"
+            aria-label="Loading"
+            className={`shrink-0 ${className}`}
+            stroke="currentColor"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+        >
+            {Array.from({ length: 12 }).map((_, i) => (
+                <line
+                    key={i}
+                    x1="12"
+                    y1="2.5"
+                    x2="12"
+                    y2="6.5"
+                    transform={`rotate(${i * 30} 12 12)`}
+                    className="sc-bar"
+                    style={{ animationDelay: `${-(1 - i / 12).toFixed(3)}s` }}
+                />
+            ))}
+        </svg>
+    );
+}
+
+function Field({
+    label,
+    children,
+}: {
+    label: string;
+    children: React.ReactNode;
+}) {
+    return (
+        <div className="space-y-1.5">
+            <Label className={labelCls}>{label}</Label>
+            {children}
+        </div>
+    );
+}
+
+// ─── MAIN COMPONENT ─────────────────────────────────────────────────────────────
 export default function StaffCash() {
-    const [form] = Form.useForm();
+    const queryClient = useQueryClient();
     const { viewOnly, openShiftModal } = useShift();
-    const [amount, setAmount] = useState<number | null>(null);
-    const [type, setType] = useState<string>("pay_out");
-    const [category, setCategory] = useState<string>("");
-    const [categories, setCategories] = useState<any[]>([]);
-    const [transactions, setTransactions] = useState<any[]>([]);
-    const [users, setUsers] = useState<any[]>([]);
+
+    // ─── FORM STATE ──────────────────────────────────────────────────────────────
+    const [type, setType] = useState<TxType>("pay_out");
+    const [categoryId, setCategoryId] = useState<string>("");
+    const [amount, setAmount] = useState<string>("");
+    const [description, setDescription] = useState<string>("");
     const [selectedRole, setSelectedRole] = useState<string>("");
     const [selectedUser, setSelectedUser] = useState<string>("");
     const [editingId, setEditingId] = useState<number | null>(null);
-    const [loading, setLoading] = useState<boolean>(false);
     const [submitting, setSubmitting] = useState<boolean>(false);
-    const [deletingId, setDeletingId] = useState<number | null>(null);
-    const [categoryModalOpen, setCategoryModalOpen] = useState(false);
-    const [newCategory, setNewCategory] = useState("");
-    const [description, setDescription] = useState<string>("");
+    const [formOpen, setFormOpen] = useState<boolean>(false);
 
-    const fetchAll = async () => {
-        setLoading(true);
-        try {
-            const [catRes, transRes, userRes] = await Promise.all([
-                api.get("/cash-categories"),
-                api.get("/cash"),
-                api.get("/users"),
-            ]);
-            setCategories(catRes.data);
-            setTransactions(transRes.data);
-            setUsers(userRes.data.data);
-        } catch (error: any) {
-            message.error(
-                error.response?.data?.message || "Failed to fetch data",
+    // ─── TABLE STATE ─────────────────────────────────────────────────────────────
+    const [page, setPage] = useState<number>(1);
+    const [perPage, setPerPage] = useState<number>(10);
+
+    // ─── DIALOG STATE ────────────────────────────────────────────────────────────
+    const [categoryModalOpen, setCategoryModalOpen] = useState<boolean>(false);
+    const [newCategory, setNewCategory] = useState<string>("");
+    const [addingCategory, setAddingCategory] = useState<boolean>(false);
+    const [deleteTarget, setDeleteTarget] = useState<Transaction | null>(null);
+    const [deleting, setDeleting] = useState<boolean>(false);
+
+    // ─── FETCH DATA ──────────────────────────────────────────────────────────────
+    const categoriesQuery = useQuery({
+        queryKey: ["staff-cash-categories"],
+        queryFn: async () => {
+            const res = await api.get("/cash-categories");
+            return (res.data || []) as Category[];
+        },
+    });
+
+    const transactionsQuery = useQuery({
+        queryKey: ["staff-cash-transactions"],
+        queryFn: async () => {
+            const res = await api.get("/cash");
+            return (res.data || []) as Transaction[];
+        },
+    });
+
+    const usersQuery = useQuery({
+        queryKey: ["staff-cash-users"],
+        queryFn: async () => {
+            const res = await api.get("/users");
+            return (res.data?.data || []) as UserRow[];
+        },
+    });
+
+    useEffect(() => {
+        if (categoriesQuery.error)
+            toast.error(
+                errMsg(categoriesQuery.error, "Failed to fetch categories"),
             );
-        } finally {
-            setLoading(false);
-        }
-    };
+    }, [categoriesQuery.error]);
 
     useEffect(() => {
-        fetchAll();
-    }, []);
+        if (transactionsQuery.error)
+            toast.error(
+                errMsg(transactionsQuery.error, "Failed to fetch transactions"),
+            );
+    }, [transactionsQuery.error]);
 
-    // Auto-set category when type changes
-    useEffect(() => {
-        if (categories.length === 0) return;
+    const categories = useMemo(
+        () => categoriesQuery.data ?? [],
+        [categoriesQuery.data],
+    );
+    const transactions = useMemo(
+        () => transactionsQuery.data ?? [],
+        [transactionsQuery.data],
+    );
+    const users = useMemo(() => usersQuery.data ?? [], [usersQuery.data]);
 
-        if (type === "pay_in") {
-            // Always lock to "deposit"
-            const c = categories.find((c) => c.name === "deposit");
-            if (c) {
-                setCategory(c.id);
-                form.setFieldValue("category", c.id);
-            }
-        } else {
-            // Default pay_out to "bill"
-            const c = categories.find((c) => c.name === "bill");
-            if (c) {
-                setCategory(c.id);
-                form.setFieldValue("category", c.id);
-            }
-        }
+    // ─── DERIVED VALUES ──────────────────────────────────────────────────────────
+    const depositCategory = useMemo(
+        () => categories.find((c) => c.name?.toLowerCase() === "deposit"),
+        [categories],
+    );
 
-        setSelectedRole("");
-        setSelectedUser("");
-        form.setFieldValue("selectedRole", "");
-        form.setFieldValue("selectedUser", "");
-    }, [type, categories, form]);
+    // Categories for pay out (everything except "deposit")
+    const payOutCategories = useMemo(
+        () => categories.filter((c) => c.name?.toLowerCase() !== "deposit"),
+        [categories],
+    );
 
-    const selectedCategory = categories.find((c) => c.id == category);
+    const selectedCategory = categories.find(
+        (c) => String(c.id) === categoryId,
+    );
 
     const isCashAdvance =
         type === "pay_out" &&
         selectedCategory?.name?.toLowerCase() === "cash advance";
 
-    // Categories available for pay_out (exclude "deposit")
-    const payOutCategories = categories.filter((c) => c.name !== "deposit");
+    const roleUsers = useMemo(
+        () =>
+            users.filter(
+                (u) => u.role?.toLowerCase() === selectedRole.toLowerCase(),
+            ),
+        [users, selectedRole],
+    );
+
+    // Default category for a given type: deposit for pay in, bill for pay out
+    const defaultCategoryFor = (t: TxType): string => {
+        const wanted = t === "pay_in" ? "deposit" : "bill";
+        const found = categories.find(
+            (c) => c.name?.toLowerCase() === wanted,
+        );
+        return found ? String(found.id) : "";
+    };
+
+    // Pick the default category once categories finish loading
+    useEffect(() => {
+        if (editingId) return;
+        if (categories.length === 0) return;
+        if (categoryId) return;
+        setCategoryId(defaultCategoryFor(type));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [categories]);
+
+    // Summary (all loaded transactions)
+    const totalDeposits = useMemo(
+        () =>
+            transactions
+                .filter((t) => t.type === "pay_in")
+                .reduce((s, t) => s + Number(t.amount), 0),
+        [transactions],
+    );
+    const totalExpenses = useMemo(
+        () =>
+            transactions
+                .filter((t) => t.type === "pay_out")
+                .reduce((s, t) => s + Number(t.amount), 0),
+        [transactions],
+    );
+    const netTotal = totalDeposits - totalExpenses;
+
+    // Client-side pagination
+    const total = transactions.length;
+    const lastPage = Math.max(1, Math.ceil(total / perPage));
+    const currentPage = Math.min(page, lastPage);
+    const rows = transactions.slice(
+        (currentPage - 1) * perPage,
+        currentPage * perPage,
+    );
+    const from = total === 0 ? 0 : (currentPage - 1) * perPage + 1;
+    const to = Math.min(from + rows.length - 1, total);
+
+    // ─── HANDLERS ────────────────────────────────────────────────────────────────
+    const resetPerson = () => {
+        setSelectedRole("");
+        setSelectedUser("");
+    };
+
+    const handleTypeChange = (next: TxType) => {
+        if (next === type) return;
+        setType(next);
+        setCategoryId(defaultCategoryFor(next));
+        resetPerson();
+    };
+
+    const handleCategoryChange = (value: string) => {
+        setCategoryId(value);
+        resetPerson();
+    };
+
+    const resetForm = () => {
+        setEditingId(null);
+        setType("pay_out");
+        setCategoryId(defaultCategoryFor("pay_out"));
+        setAmount("");
+        setDescription("");
+        resetPerson();
+    };
+
+    const closeForm = () => {
+        setFormOpen(false);
+        resetForm();
+    };
+
+    const openNew = () => {
+        if (viewOnly) {
+            toast.warning("View only mode: please open a shift first.");
+            return;
+        }
+        resetForm();
+        setFormOpen(true);
+    };
+
+    const refreshAll = () => {
+        queryClient.invalidateQueries({
+            queryKey: ["staff-cash-transactions"],
+        });
+        queryClient.invalidateQueries({ queryKey: ["staff-cash-categories"] });
+    };
 
     const handleSubmit = async () => {
         if (viewOnly) {
-            message.warning("View only mode: please open a shift first.");
+            toast.warning("View only mode: please open a shift first.");
             return;
         }
-        if (!amount || amount <= 0) {
-            message.warning("Please enter a valid amount");
+
+        const amountNum = Number(amount);
+        if (!amount || Number.isNaN(amountNum) || amountNum < 1) {
+            toast.warning("Amount must be at least ₱1");
             return;
         }
+
+        if (!categoryId) {
+            toast.warning(
+                type === "pay_in"
+                    ? 'No "Deposit" category found. Please add one first.'
+                    : "Please select a category",
+            );
+            return;
+        }
+
         if (isCashAdvance && !selectedUser) {
-            message.warning("Please select a person for cash advance");
+            toast.warning("Please select a person for cash advance");
             return;
         }
+
         setSubmitting(true);
         try {
             if (editingId) {
                 await api.put(`/cash/${editingId}`, {
                     type,
-                    amount,
-                    category_id: category,
-                    recorded_by: selectedUser || null,
+                    amount: amountNum,
+                    category_id: Number(categoryId),
+                    recorded_by: selectedUser ? Number(selectedUser) : null,
                     description: description.trim() || "Manual entry",
                 });
-                message.success("Transaction updated successfully");
+                toast.success("Transaction updated successfully");
             } else {
                 await api.post("/cash", {
                     type,
-                    amount,
-                    category_id: category,
-                    recorded_by: isCashAdvance ? selectedUser : null,
+                    amount: amountNum,
+                    category_id: Number(categoryId),
+                    recorded_by: isCashAdvance ? Number(selectedUser) : null,
                     description: description.trim() || "Manual entry",
                 });
-                message.success("Transaction created successfully");
+                toast.success("Transaction created successfully");
             }
-            resetForm();
-            fetchAll();
+            closeForm();
+            refreshAll();
         } catch (err: any) {
-            message.error(
-                err.response?.data?.message || "Error saving transaction",
-            );
+            toast.error(errMsg(err, "Error saving transaction"));
         } finally {
             setSubmitting(false);
         }
     };
 
-    const handleDelete = async (id: number) => {
+    const handleEdit = (record: Transaction) => {
         if (viewOnly) {
-            message.warning("View only mode: please open a shift first.");
-            return;
-        }
-        setDeletingId(id);
-        try {
-            await api.delete(`/cash/${id}`);
-            message.success("Transaction deleted successfully");
-            fetchAll();
-        } catch (err: any) {
-            message.error(
-                err.response?.data?.message || "Error deleting transaction",
-            );
-        } finally {
-            setDeletingId(null);
-        }
-    };
-
-    const handleEdit = (record: any) => {
-        if (viewOnly) {
-            message.warning("View only mode: please open a shift first.");
+            toast.warning("View only mode: please open a shift first.");
             return;
         }
         setEditingId(record.id);
         setType(record.type);
-        setCategory(record.category_id);
-        setAmount(record.amount);
+        setCategoryId(String(record.category_id));
+        setAmount(String(record.amount));
         setDescription(
             record.description === "Manual entry"
                 ? ""
                 : record.description || "",
         );
-        form.setFieldsValue({
-            type: record.type,
-            category: record.category_id,
-            amount: record.amount,
-        });
         if (record.user) {
-            setSelectedRole(record.user.role?.toLowerCase());
-            setSelectedUser(record.user.id);
-            form.setFieldsValue({
-                selectedRole: record.user.role,
-                selectedUser: record.user.id,
-            });
+            setSelectedRole(record.user.role?.toLowerCase() || "");
+            setSelectedUser(String(record.user.id));
+        } else {
+            resetPerson();
+        }
+        setFormOpen(true);
+    };
+
+    const confirmDelete = async () => {
+        if (!deleteTarget) return;
+        if (viewOnly) {
+            toast.warning("View only mode: please open a shift first.");
+            return;
+        }
+        setDeleting(true);
+        try {
+            await api.delete(`/cash/${deleteTarget.id}`);
+            toast.success("Transaction deleted successfully");
+            if (editingId === deleteTarget.id) resetForm();
+            setDeleteTarget(null);
+            refreshAll();
+        } catch (err: any) {
+            toast.error(errMsg(err, "Error deleting transaction"));
+        } finally {
+            setDeleting(false);
         }
     };
 
-    const resetForm = () => {
-        setEditingId(null);
-        setAmount(null);
-        setDescription("");
-        setSelectedRole("");
-        setSelectedUser("");
-        form.resetFields();
-        form.setFieldsValue({ type: "pay_out" });
-        setType("pay_out");
+    const handleAddCategory = async () => {
+        if (!newCategory.trim()) {
+            toast.warning("Please enter category name");
+            return;
+        }
+        setAddingCategory(true);
+        try {
+            await api.post("/cash-categories", { name: newCategory.trim() });
+            toast.success("Category added successfully");
+            setCategoryModalOpen(false);
+            setNewCategory("");
+            refreshAll();
+        } catch (err: any) {
+            toast.error(errMsg(err, "Failed to add category"));
+        } finally {
+            setAddingCategory(false);
+        }
     };
 
-    const columns = [
-        {
-            title: "Type",
-            dataIndex: "type",
-            key: "type",
-            render: (t: string) =>
-                t === "pay_in" ? (
-                    <span className="sc-tag-payin">Deposit</span>
-                ) : (
-                    <span className="sc-tag-payout">Expense</span>
-                ),
-        },
-        {
-            title: "Category",
-            dataIndex: ["category", "name"],
-            key: "category",
-            render: (name: string) => (
-                <span
-                    style={{
-                        color: "#4a4a42",
-                        fontWeight: 500,
-                        textTransform: "capitalize" as const,
-                    }}
-                >
-                    {name || "—"}
-                </span>
-            ),
-        },
-        {
-            title: "Person",
-            key: "person",
-            render: (_: any, record: any) =>
-                record.user ? (
-                    <span style={{ fontWeight: 500 }}>
-                        {record.user.first_name} {record.user.last_name}
-                    </span>
-                ) : (
-                    <span style={{ color: "#b0ae9f" }}>—</span>
-                ),
-        },
-        {
-            title: "Note",
-            dataIndex: "description",
-            key: "description",
-            render: (text: string) => (
-                <span
-                    title={text}
-                    style={{
-                        display: "inline-block",
-                        maxWidth: 220,
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                        color:
-                            text && text !== "Manual entry"
-                                ? "#4a4a42"
-                                : "#b0ae9f",
-                    }}
-                >
-                    {text && text !== "Manual entry" ? text : "—"}
-                </span>
-            ),
-        },
-        {
-            title: "Amount",
-            dataIndex: "amount",
-            key: "amount",
-            render: (amount: number, record: any) => (
-                <span
-                    className={
-                        record.type === "pay_in"
-                            ? "sc-amount-in"
-                            : "sc-amount-out"
-                    }
-                >
-                    {record.type === "pay_in" ? "+" : "-"}₱
-                    {Number(amount).toLocaleString()}
-                </span>
-            ),
-        },
-        {
-            title: "Date",
-            dataIndex: "created_at",
-            key: "date",
-            render: (date: string) => (
-                <span style={{ color: "#6b6960", fontSize: 12.5 }}>
-                    {new Date(date).toLocaleString("en-PH", {
-                        month: "short",
-                        day: "numeric",
-                        year: "numeric",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                    })}
-                </span>
-            ),
-        },
-        {
-            title: "Actions",
-            key: "actions",
-            render: (_: any, record: any) => (
-                <Space size={6}>
-                    <button
-                        className="sc-action-edit"
-                        onClick={() => handleEdit(record)}
-                    >
-                        Edit
-                    </button>
-                    <Popconfirm
-                        title="Delete this transaction?"
-                        description="This action cannot be undone."
-                        onConfirm={() => handleDelete(record.id)}
-                        okText="Delete"
-                        cancelText="Cancel"
-                        okButtonProps={{ danger: true }}
-                    >
-                        <button
-                            className="sc-action-delete"
-                            disabled={deletingId === record.id}
-                        >
-                            {deletingId === record.id
-                                ? "Deleting..."
-                                : "Delete"}
-                        </button>
-                    </Popconfirm>
-                </Space>
-            ),
-        },
-    ];
-
-    // ── View only: show ONLY the card (same as Walk-in) ──
+    // ─── VIEW ONLY (no open shift) ───────────────────────────────────────────────
     // Keep this AFTER all hooks so the hook order never changes.
     if (viewOnly) {
         return (
-            <div
-                style={{
-                    minHeight: "calc(100vh - 140px)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                }}
-            >
-                <div
-                    style={{
-                        width: 340,
-                        maxWidth: "100%",
-                        minHeight: 340,
-                        padding: 28,
-                        background: "#ffffff",
-                        border: "1px solid #fcd34d",
-                        borderRadius: 14,
-                        boxShadow: "0 4px 12px rgba(15, 23, 42, 0.06)",
-                        textAlign: "center",
-                        display: "flex",
-                        flexDirection: "column",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        fontFamily: "'DM Sans', sans-serif",
-                    }}
-                >
-                    <div
-                        style={{
-                            width: 56,
-                            height: 56,
-                            borderRadius: 16,
-                            background: "#fffbeb",
-                            border: "1px solid #fcd34d",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            marginBottom: 16,
-                        }}
-                    >
-                        <AlertTriangle size={26} color="#b45309" />
+            <div className="flex min-h-[calc(100vh-140px)] items-center justify-center">
+                <div className="flex w-[340px] max-w-full flex-col items-center rounded-xl border border-amber-300 bg-white p-7 text-center shadow-sm">
+                    <div className="mb-4 flex size-14 items-center justify-center rounded-2xl border border-amber-300 bg-amber-50">
+                        <AlertTriangle className="size-6 text-amber-700" />
                     </div>
-                    <div
-                        style={{
-                            fontSize: 17,
-                            fontWeight: 700,
-                            color: "#0f172a",
-                        }}
-                    >
+                    <h2 className="text-base font-bold text-slate-900">
                         View only mode
-                    </div>
-                    <div
-                        style={{
-                            fontSize: 13,
-                            color: "#64748b",
-                            marginTop: 8,
-                            lineHeight: 1.5,
-                        }}
-                    >
-                        You don't have an open shift. Open a shift to record and
-                        manage cash transactions.
-                    </div>
+                    </h2>
+                    <p className="mt-2 text-xs leading-relaxed text-slate-500">
+                        You don't have an open shift. Open a shift to record
+                        and manage cash transactions.
+                    </p>
                     <Button
-                        type="primary"
                         onClick={openShiftModal}
-                        style={{
-                            marginTop: 22,
-                            background: "#0f766e",
-                            borderColor: "#0f766e",
-                            height: 40,
-                            fontWeight: 600,
-                            borderRadius: 9,
-                            minWidth: 140,
-                        }}
+                        className={`${primaryBtnCls} mt-5 min-w-[140px]`}
                     >
                         Open Shift
                     </Button>
@@ -921,477 +575,739 @@ export default function StaffCash() {
         );
     }
 
-    return (
-        <>
-            <style>{styles}</style>
-            <div className="sc-root">
-                {/* Page Header */}
-                <div
-                    className="sc-page-header"
-                    style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        marginBottom: 10,
-                    }}
-                >
-                    <div>
-                        <h1 className="sc-page-title">Cash Management</h1>
+    const isLoading = transactionsQuery.isLoading;
 
-                        <p className="sc-page-subtitle">
-                            Record and track all cash transactions
+    // ─── RENDER ──────────────────────────────────────────────────────────────────
+    return (
+        <div className="mx-auto max-w-7xl">
+            <style>{`
+                @keyframes sc-bar-fade {
+                    0% { opacity: 1; }
+                    100% { opacity: 0.15; }
+                }
+                .sc-bar {
+                    animation: sc-bar-fade 1s linear infinite;
+                }
+                [data-slot="dialog-overlay"],
+                [data-slot="alert-dialog-overlay"] {
+                    background-color: rgba(15, 23, 42, 0.45) !important;
+                    -webkit-backdrop-filter: blur(6px);
+                    backdrop-filter: blur(6px);
+                }
+            `}</style>
+
+            {/* ─── TITLE BAR ───────────────────────────────────────────────── */}
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h1 className="text-xl font-bold text-slate-900">
+                        Cash Management
+                    </h1>
+                    <p className="text-xs text-slate-500">
+                        Record and track all cash transactions
+                    </p>
+                </div>
+                <Button
+                    type="button"
+                    onClick={openNew}
+                    className={`${primaryBtnCls} gap-1.5`}
+                >
+                    <Plus className="size-3.5" />
+                    New Transaction
+                </Button>
+            </div>
+
+            {/* ─── SUMMARY CARDS ───────────────────────────────────────────── */}
+            <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {isLoading ? (
+                    Array.from({ length: 4 }).map((_, i) => (
+                        <Skeleton
+                            key={i}
+                            className="h-[90px] rounded-xl bg-slate-200"
+                        />
+                    ))
+                ) : (
+                    <>
+                        <StatCard
+                            icon={<TrendingUp className="size-5" />}
+                            tone="emerald"
+                            label="Total Deposits"
+                            value={peso(totalDeposits)}
+                            sub={`${transactions.filter((t) => t.type === "pay_in").length} deposit(s)`}
+                            valueCls="text-emerald-700"
+                        />
+                        <StatCard
+                            icon={<TrendingDown className="size-5" />}
+                            tone="red"
+                            label="Total Expenses"
+                            value={peso(totalExpenses)}
+                            sub={`${transactions.filter((t) => t.type === "pay_out").length} expense(s)`}
+                            valueCls="text-red-600"
+                        />
+                        <StatCard
+                            icon={<Scale className="size-5" />}
+                            tone={netTotal >= 0 ? "emerald" : "red"}
+                            label="Net Balance"
+                            value={peso(Math.abs(netTotal))}
+                            sub="All time"
+                            valueCls={
+                                netTotal >= 0
+                                    ? "text-emerald-700"
+                                    : "text-red-600"
+                            }
+                        />
+                        <StatCard
+                            icon={<Receipt className="size-5" />}
+                            tone="slate"
+                            label="Total Records"
+                            value={String(total)}
+                            sub="Transactions found"
+                        />
+                    </>
+                )}
+            </div>
+
+            {/* ─── TRANSACTION FORM MODAL ──────────────────────────────────── */}
+            <Dialog
+                open={formOpen}
+                onOpenChange={(open) => {
+                    if (open) setFormOpen(true);
+                    else if (!submitting) closeForm();
+                }}
+            >
+                <DialogContent
+                    onOpenAutoFocus={(e) => e.preventDefault()}
+                    className="!flex !max-h-[92vh] !w-[calc(100vw-2rem)] !flex-col !gap-0 !overflow-hidden !rounded-2xl !border !border-slate-200 !bg-white !p-0 !shadow-xl !outline-none !ring-0 focus:!outline-none focus-visible:!outline-none focus-visible:!ring-0 sm:!max-w-2xl data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 data-[state=open]:zoom-in-95 data-[state=closed]:zoom-out-95 data-[state=open]:slide-in-from-bottom-2 duration-200 [&>button]:right-5 [&>button]:top-5 [&>button]:rounded-md [&>button]:opacity-60 [&>button]:ring-0 [&>button]:ring-offset-0 [&>button]:hover:opacity-100 [&>button]:focus:outline-none [&>button]:focus:ring-0"
+                >
+                    <DialogHeader className="shrink-0 border-b border-slate-200 bg-white px-6 py-4 text-left">
+                        <div className="min-w-0 pr-8">
+                            <DialogTitle className="text-base font-bold uppercase tracking-wide text-slate-900">
+                                {editingId
+                                    ? "Edit Transaction"
+                                    : "New Transaction"}
+                            </DialogTitle>
+                            <DialogDescription className="mt-1 text-xs text-slate-500">
+                                {editingId
+                                    ? "Update the details then save your changes"
+                                    : "Record a deposit or an expense"}
+                            </DialogDescription>
+                        </div>
+                    </DialogHeader>
+
+                    <div className="min-h-0 min-w-0 flex-1 space-y-6 overflow-y-auto overflow-x-hidden px-6 py-6">
+                    {/* Transaction type */}
+                    <Field label="Transaction type">
+                        <div
+                            role="tablist"
+                            aria-label="Transaction type"
+                            className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-100 p-0.5"
+                        >
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={type === "pay_in"}
+                                onClick={() => handleTypeChange("pay_in")}
+                                className={`inline-flex h-7 min-w-[92px] items-center justify-center gap-1.5 rounded-md px-3 text-xs font-semibold outline-none transition-all ${
+                                    type === "pay_in"
+                                        ? "bg-white text-emerald-700 shadow-sm ring-1 ring-emerald-200"
+                                        : "text-slate-500 hover:text-slate-700"
+                                }`}
+                            >
+                                <TrendingUp className="size-3.5" />
+                                Pay In
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={type === "pay_out"}
+                                onClick={() => handleTypeChange("pay_out")}
+                                className={`inline-flex h-7 min-w-[92px] items-center justify-center gap-1.5 rounded-md px-3 text-xs font-semibold outline-none transition-all ${
+                                    type === "pay_out"
+                                        ? "bg-white text-red-600 shadow-sm ring-1 ring-red-200"
+                                        : "text-slate-500 hover:text-slate-700"
+                                }`}
+                            >
+                                <TrendingDown className="size-3.5" />
+                                Pay Out
+                            </button>
+                        </div>
+                    </Field>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        {/* Category */}
+                        <Field label="Category">
+                            {type === "pay_in" ? (
+                                <div
+                                    className={`flex h-10 items-center gap-2 rounded-lg border px-3 text-xs font-semibold ${
+                                        depositCategory
+                                            ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                            : "border-amber-200 bg-amber-50 text-amber-700"
+                                    }`}
+                                >
+                                    <span
+                                        className={`size-1.5 rounded-full ${
+                                            depositCategory
+                                                ? "bg-emerald-500"
+                                                : "bg-amber-500"
+                                        }`}
+                                    />
+                                    {depositCategory
+                                        ? "Deposit"
+                                        : 'No "deposit" category found'}
+                                </div>
+                            ) : (
+                                <div className="flex gap-2">
+                                    <Select
+                                        value={categoryId}
+                                        onValueChange={handleCategoryChange}
+                                        disabled={categoriesQuery.isLoading}
+                                    >
+                                        <SelectTrigger
+                                            className={`${selectTriggerCls} !h-10 min-w-0 flex-1`}
+                                        >
+                                            <SelectValue placeholder="Select category" />
+                                        </SelectTrigger>
+                                        <SelectContent
+                                            className={selectContentCls}
+                                        >
+                                            {payOutCategories.map((c) => (
+                                                <SelectItem
+                                                    key={c.id}
+                                                    value={String(c.id)}
+                                                    className={`${selectItemCls} capitalize`}
+                                                >
+                                                    {c.name}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            setCategoryModalOpen(true)
+                                        }
+                                        className="inline-flex h-10 shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-emerald-700 shadow-sm hover:bg-emerald-50"
+                                        aria-label="Add new category"
+                                    >
+                                        <Plus className="size-3.5" />
+                                        New
+                                    </button>
+                                </div>
+                            )}
+                        </Field>
+
+                        {/* Amount */}
+                        <Field label="Amount">
+                            <div className="relative">
+                                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">
+                                    ₱
+                                </span>
+                                <Input
+                                    type="number"
+                                    inputMode="decimal"
+                                    min={1}
+                                    step="0.01"
+                                    value={amount}
+                                    onChange={(e) => setAmount(e.target.value)}
+                                    placeholder="0.00"
+                                    className={`${inputCls} pl-7 tabular-nums`}
+                                />
+                            </div>
+                        </Field>
+                    </div>
+
+                    {/* Cash advance: assign person */}
+                    {isCashAdvance && (
+                        <div className="rounded-xl border border-dashed border-amber-300 bg-amber-50/40 p-4">
+                            <p className="mb-3 text-[10px] font-semibold uppercase tracking-wide text-amber-700">
+                                Cash advance: assign person
+                            </p>
+                            <div className="grid gap-4 sm:grid-cols-2">
+                                <Field label="Role">
+                                    <Select
+                                        value={selectedRole}
+                                        onValueChange={(v) => {
+                                            setSelectedRole(v);
+                                            setSelectedUser("");
+                                        }}
+                                    >
+                                        <SelectTrigger
+                                            className={`${selectTriggerCls} !h-10`}
+                                        >
+                                            <SelectValue placeholder="Select role" />
+                                        </SelectTrigger>
+                                        <SelectContent
+                                            className={selectContentCls}
+                                        >
+                                            {ROLE_OPTIONS.map((r) => (
+                                                <SelectItem
+                                                    key={r.value}
+                                                    value={r.value}
+                                                    className={selectItemCls}
+                                                >
+                                                    {r.label}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </Field>
+
+                                <Field label="Person">
+                                    <Select
+                                        value={selectedUser}
+                                        onValueChange={setSelectedUser}
+                                        disabled={!selectedRole}
+                                    >
+                                        <SelectTrigger
+                                            className={`${selectTriggerCls} !h-10`}
+                                        >
+                                            <SelectValue placeholder="Select person" />
+                                        </SelectTrigger>
+                                        <SelectContent
+                                            className={selectContentCls}
+                                        >
+                                            {roleUsers.length === 0 ? (
+                                                <div className="px-3 py-2 text-xs text-slate-400">
+                                                    No users found
+                                                </div>
+                                            ) : (
+                                                roleUsers.map((u) => (
+                                                    <SelectItem
+                                                        key={u.id}
+                                                        value={String(u.id)}
+                                                        className={
+                                                            selectItemCls
+                                                        }
+                                                    >
+                                                        {fullName(u)}
+                                                    </SelectItem>
+                                                ))
+                                            )}
+                                        </SelectContent>
+                                    </Select>
+                                </Field>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Note */}
+                    <Field label="Note / purpose (optional)">
+                        <Textarea
+                            value={description}
+                            onChange={(e) => setDescription(e.target.value)}
+                            maxLength={255}
+                            placeholder={
+                                type === "pay_in"
+                                    ? "e.g. Cash deposit from owner"
+                                    : "e.g. Bought cleaning supplies for Room 3"
+                            }
+                            className={textareaCls}
+                        />
+                        <p className="text-right text-[11px] tabular-nums text-slate-400">
+                            {description.length} / 255
+                        </p>
+                    </Field>
+
+                    </div>
+
+                    <div className="flex shrink-0 items-center justify-end gap-3 border-t border-slate-200 bg-white px-6 py-4">
+                        <button
+                            type="button"
+                            onClick={closeForm}
+                            disabled={submitting}
+                            className={`${secondaryBtnCls} !h-10 min-w-[110px] disabled:opacity-60`}
+                        >
+                            Cancel
+                        </button>
+                        <Button
+                            type="button"
+                            onClick={handleSubmit}
+                            disabled={submitting}
+                            className={`${primaryBtnCls} !h-10 min-w-[160px]`}
+                        >
+                            {submitting && (
+                                <BarSpinner className="mr-2 size-4" />
+                            )}
+                            {submitting
+                                ? "Processing..."
+                                : editingId
+                                  ? "Update Transaction"
+                                  : "Create Transaction"}
+                        </Button>
+                    </div>
+                </DialogContent>
+            </Dialog>
+
+            {/* ─── TRANSACTION HISTORY TABLE CARD ──────────────────────────── */}
+            <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-slate-50/60 px-5 py-3">
+                    <div className="min-w-0 flex-1">
+                        <h2 className="text-sm font-bold uppercase tracking-wide text-slate-900">
+                            Transaction History
+                        </h2>
+                        <p className="truncate text-xs text-slate-500">
+                            Every deposit and expense recorded
                         </p>
                     </div>
+                    <span
+                        className={`${badgeBase} border-emerald-200 bg-emerald-50 text-emerald-700`}
+                    >
+                        {total} records
+                    </span>
                 </div>
 
-                {/* Form Card */}
-                <div className="sc-card">
-                    <div className="sc-card-header">
-                        <h2 className="sc-card-title">
-                            {editingId ? "Edit Transaction" : "New Transaction"}
-                        </h2>
-                        <div
-                            style={{
-                                display: "flex",
-                                alignItems: "center",
-                                gap: 10,
-                            }}
-                        >
-                            <span
-                                className={
-                                    editingId
-                                        ? "sc-badge sc-badge-edit"
-                                        : "sc-badge sc-badge-new"
-                                }
-                            >
-                                {editingId ? "Editing" : "New Entry"}
-                            </span>
-                            {editingId && (
-                                <button
-                                    className="sc-btn-cancel"
-                                    onClick={resetForm}
-                                >
-                                    Cancel
-                                </button>
+                <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                        <thead className="bg-slate-100/70">
+                            <tr className="border-b border-slate-200">
+                                <th className={`${thCls} text-left`}>Type</th>
+                                <th className={`${thCls} text-left`}>
+                                    Category
+                                </th>
+                                <th className={`${thCls} text-left`}>Person</th>
+                                <th className={`${thCls} text-left`}>Note</th>
+                                <th className={`${thCls} text-right`}>
+                                    Amount
+                                </th>
+                                <th className={`${thCls} text-left`}>
+                                    Date &amp; Time
+                                </th>
+                                <th className={`${thCls} text-right`}>
+                                    Actions
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {isLoading ? (
+                                Array.from({ length: 5 }).map((_, r) => (
+                                    <tr
+                                        key={r}
+                                        className="border-b border-slate-100"
+                                    >
+                                        {Array.from({ length: 7 }).map(
+                                            (_, c) => (
+                                                <td
+                                                    key={c}
+                                                    className="px-3 py-3"
+                                                >
+                                                    <Skeleton className="h-4 w-16 bg-slate-200" />
+                                                </td>
+                                            ),
+                                        )}
+                                    </tr>
+                                ))
+                            ) : rows.length === 0 ? (
+                                <tr>
+                                    <td colSpan={7}>
+                                        <div className="py-16 text-center">
+                                            <p className="font-semibold text-slate-600">
+                                                No transactions yet
+                                            </p>
+                                            <p className="mt-1 text-xs text-slate-400">
+                                                Create your first transaction
+                                                using the form above.
+                                            </p>
+                                        </div>
+                                    </td>
+                                </tr>
+                            ) : (
+                                rows.map((t) => {
+                                    const isDeposit = t.type === "pay_in";
+                                    const hasNote =
+                                        !!t.description &&
+                                        t.description !== "Manual entry";
+
+                                    return (
+                                        <tr
+                                            key={t.id}
+                                            className={`border-b border-slate-100 hover:bg-emerald-50/40 ${
+                                                editingId === t.id
+                                                    ? "bg-amber-50/50"
+                                                    : ""
+                                            }`}
+                                        >
+                                            <td className="px-3 py-3">
+                                                {isDeposit ? (
+                                                    <span
+                                                        className={`${badgeBase} border-emerald-200 bg-emerald-50 text-emerald-700`}
+                                                    >
+                                                        Deposit
+                                                    </span>
+                                                ) : (
+                                                    <span
+                                                        className={`${badgeBase} border-red-200 bg-red-50 text-red-600`}
+                                                    >
+                                                        Expense
+                                                    </span>
+                                                )}
+                                            </td>
+                                            <td className="px-3 py-3 font-medium capitalize text-slate-700">
+                                                {t.category?.name || "—"}
+                                            </td>
+                                            <td className="px-3 py-3">
+                                                {t.user ? (
+                                                    <span className="font-medium text-slate-900">
+                                                        {fullName(t.user)}
+                                                    </span>
+                                                ) : (
+                                                    <span className="text-slate-400">
+                                                        —
+                                                    </span>
+                                                )}
+                                            </td>
+                                            <td className="px-3 py-3">
+                                                <span
+                                                    title={
+                                                        hasNote
+                                                            ? t.description
+                                                            : undefined
+                                                    }
+                                                    className={`inline-block max-w-[220px] truncate align-middle ${
+                                                        hasNote
+                                                            ? "text-slate-600"
+                                                            : "text-slate-300"
+                                                    }`}
+                                                >
+                                                    {hasNote
+                                                        ? t.description
+                                                        : "—"}
+                                                </span>
+                                            </td>
+                                            <td
+                                                className={`px-3 py-3 text-right font-bold tabular-nums ${
+                                                    isDeposit
+                                                        ? "text-emerald-700"
+                                                        : "text-red-600"
+                                                }`}
+                                            >
+                                                {isDeposit ? "+" : "-"}
+                                                {peso(
+                                                    Math.abs(Number(t.amount)),
+                                                )}
+                                            </td>
+                                            <td className="whitespace-nowrap px-3 py-3 text-slate-600">
+                                                {formatDate(t.created_at)}
+                                            </td>
+                                            <td className="px-3 py-3">
+                                                <div className="flex justify-end gap-1.5">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            handleEdit(t)
+                                                        }
+                                                        className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                                                    >
+                                                        <Pencil className="size-3" />
+                                                        Edit
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setDeleteTarget(t)
+                                                        }
+                                                        className="inline-flex h-7 items-center gap-1 rounded-md border border-red-200 bg-white px-2 text-[11px] font-semibold text-red-600 hover:bg-red-50"
+                                                    >
+                                                        <Trash2 className="size-3" />
+                                                        Delete
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    );
+                                })
                             )}
+                        </tbody>
+                    </table>
+                </div>
+
+                {/* FOOTER PAGINATION */}
+                {total > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/40 px-5 py-3">
+                        <p className="text-xs text-slate-500">
+                            Showing{" "}
+                            <span className="font-semibold text-slate-700">
+                                {from}
+                            </span>
+                            –
+                            <span className="font-semibold text-slate-700">
+                                {to}
+                            </span>{" "}
+                            of{" "}
+                            <span className="font-semibold text-slate-700">
+                                {total}
+                            </span>{" "}
+                            records · Page{" "}
+                            <span className="font-semibold text-slate-700">
+                                {currentPage}
+                            </span>{" "}
+                            of{" "}
+                            <span className="font-semibold text-slate-700">
+                                {lastPage}
+                            </span>
+                        </p>
+
+                        <div className="flex items-center gap-2">
+                            <Select
+                                value={String(perPage)}
+                                onValueChange={(v) => {
+                                    setPerPage(Number(v));
+                                    setPage(1);
+                                }}
+                            >
+                                <SelectTrigger
+                                    className={`${selectTriggerCls} !h-8 !w-[110px]`}
+                                >
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent className={selectContentCls}>
+                                    {PER_PAGE_OPTIONS.map((n) => (
+                                        <SelectItem
+                                            key={n}
+                                            value={n}
+                                            className={selectItemCls}
+                                        >
+                                            {n} / page
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    setPage(Math.max(1, currentPage - 1))
+                                }
+                                disabled={currentPage <= 1}
+                                className={pageBtnCls}
+                            >
+                                <ChevronLeft className="size-3.5" />
+                                Prev
+                            </button>
+                            <span className="flex h-8 min-w-8 items-center justify-center rounded-lg bg-emerald-600 px-2 text-xs font-semibold tabular-nums text-white">
+                                {currentPage}
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    setPage(Math.min(lastPage, currentPage + 1))
+                                }
+                                disabled={currentPage >= lastPage}
+                                className={pageBtnCls}
+                            >
+                                Next
+                                <ChevronRight className="size-3.5" />
+                            </button>
                         </div>
                     </div>
-
-                    <div className="sc-card-body">
-                        <Spin spinning={submitting}>
-                            <Form
-                                form={form}
-                                layout="vertical"
-                                initialValues={{ type: "pay_out" }}
-                            >
-                                {/* Transaction Type Segment */}
-                                <div style={{ marginBottom: 20 }}>
-                                    <span className="sc-field-label">
-                                        Transaction Type
-                                    </span>
-                                    <div className="sc-segment">
-                                        <button
-                                            type="button"
-                                            className={`sc-segment-btn ${type === "pay_in" ? "active-payin" : ""}`}
-                                            onClick={() => {
-                                                setType("pay_in");
-                                                form.setFieldValue(
-                                                    "type",
-                                                    "pay_in",
-                                                );
-                                            }}
-                                        >
-                                            Pay In
-                                        </button>
-                                        <button
-                                            type="button"
-                                            className={`sc-segment-btn ${type === "pay_out" ? "active-payout" : ""}`}
-                                            onClick={() => {
-                                                setType("pay_out");
-                                                form.setFieldValue(
-                                                    "type",
-                                                    "pay_out",
-                                                );
-                                            }}
-                                        >
-                                            Pay Out
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <div className="sc-form-grid">
-                                    {/* Category */}
-                                    <div>
-                                        <span className="sc-field-label">
-                                            Category
-                                        </span>
-                                        {type === "pay_in" ? (
-                                            /* Pay In — locked to Deposit, no dropdown */
-                                            <div className="sc-locked-category">
-                                                <span className="sc-locked-dot" />
-                                                Deposit
-                                            </div>
-                                        ) : (
-                                            /* Pay Out — full dropdown excluding deposit */
-                                            <Form.Item
-                                                name="category"
-                                                style={{ margin: 0 }}
-                                                rules={[
-                                                    {
-                                                        required: true,
-                                                        message:
-                                                            "Please select category",
-                                                    },
-                                                ]}
-                                            >
-                                                <Select
-                                                    className="sc-select"
-                                                    value={category}
-                                                    onChange={(value) =>
-                                                        setCategory(value)
-                                                    }
-                                                    loading={
-                                                        categories.length === 0
-                                                    }
-                                                    placeholder="Select category"
-                                                    style={{ width: "100%" }}
-                                                    dropdownRender={(menu) => (
-                                                        <>
-                                                            {menu}
-
-                                                            <div
-                                                                style={{
-                                                                    borderTop:
-                                                                        "1px solid #f0f0f0",
-                                                                    padding:
-                                                                        "6px",
-                                                                }}
-                                                            >
-                                                                <div
-                                                                    onMouseDown={(
-                                                                        e,
-                                                                    ) => {
-                                                                        e.preventDefault();
-                                                                        e.stopPropagation();
-                                                                    }}
-                                                                    onClick={() =>
-                                                                        setCategoryModalOpen(
-                                                                            true,
-                                                                        )
-                                                                    }
-                                                                    style={{
-                                                                        padding:
-                                                                            "10px 12px",
-                                                                        textAlign:
-                                                                            "center",
-                                                                        cursor: "pointer",
-                                                                        color: "#3eb489",
-                                                                        fontWeight: 600,
-                                                                        borderRadius: 8,
-                                                                        transition:
-                                                                            "all .2s ease",
-                                                                    }}
-                                                                    onMouseEnter={(
-                                                                        e,
-                                                                    ) => {
-                                                                        e.currentTarget.style.background =
-                                                                            "#f5fffb";
-                                                                    }}
-                                                                    onMouseLeave={(
-                                                                        e,
-                                                                    ) => {
-                                                                        e.currentTarget.style.background =
-                                                                            "transparent";
-                                                                    }}
-                                                                >
-                                                                    + Add New
-                                                                    Category
-                                                                </div>
-                                                            </div>
-                                                        </>
-                                                    )}
-                                                >
-                                                    {payOutCategories.map(
-                                                        (c) => (
-                                                            <Option
-                                                                key={c.id}
-                                                                value={c.id}
-                                                            >
-                                                                {c.name}
-                                                            </Option>
-                                                        ),
-                                                    )}
-                                                </Select>
-                                            </Form.Item>
-                                        )}
-                                    </div>
-
-                                    {/* Amount */}
-                                    <div>
-                                        <span className="sc-field-label">
-                                            Amount
-                                        </span>
-                                        <Form.Item
-                                            name="amount"
-                                            style={{ margin: 0 }}
-                                            rules={[
-                                                {
-                                                    required: true,
-                                                    message:
-                                                        "Please enter amount",
-                                                },
-                                                {
-                                                    type: "number",
-                                                    min: 1,
-                                                    message:
-                                                        "Amount must be at least 1",
-                                                },
-                                            ]}
-                                        >
-                                            <InputNumber
-                                                className="sc-input-number"
-                                                placeholder="0.00"
-                                                prefix="₱"
-                                                formatter={(value) =>
-                                                    `${value}`.replace(
-                                                        /\B(?=(\d{3})+(?!\d))/g,
-                                                        ",",
-                                                    )
-                                                }
-                                                parser={(value) =>
-                                                    value!.replace(
-                                                        /,/g,
-                                                        "",
-                                                    ) as any
-                                                }
-                                                onChange={(value) =>
-                                                    setAmount(value as number)
-                                                }
-                                            />
-                                        </Form.Item>
-                                    </div>
-                                </div>
-
-                                {/* Description / Note */}
-                                <div style={{ marginTop: 20 }}>
-                                    <span className="sc-field-label">
-                                        Note / Purpose (optional)
-                                    </span>
-                                    <Input.TextArea
-                                        className="sc-textarea"
-                                        value={description}
-                                        onChange={(e) =>
-                                            setDescription(e.target.value)
-                                        }
-                                        placeholder={
-                                            type === "pay_in"
-                                                ? "e.g. Cash deposit from owner"
-                                                : "e.g. Bought cleaning supplies for Room 3"
-                                        }
-                                        rows={3}
-                                        maxLength={255}
-                                        showCount
-                                    />
-                                </div>
-
-                                {/* Cash Advance — assign person */}
-                                {isCashAdvance && (
-                                    <div className="sc-person-section">
-                                        <div className="sc-person-label">
-                                            <span className="sc-person-dot" />
-                                            Cash Advance — Assign Person
-                                        </div>
-                                        <div className="sc-form-grid">
-                                            <div>
-                                                <span className="sc-field-label">
-                                                    Role
-                                                </span>
-                                                <Form.Item
-                                                    name="selectedRole"
-                                                    style={{ margin: 0 }}
-                                                >
-                                                    <Select
-                                                        className="sc-select"
-                                                        placeholder="Select role"
-                                                        onChange={(value) => {
-                                                            setSelectedRole(
-                                                                value,
-                                                            );
-                                                            setSelectedUser("");
-                                                            form.setFieldValue(
-                                                                "selectedUser",
-                                                                undefined,
-                                                            );
-                                                        }}
-                                                        style={{
-                                                            width: "100%",
-                                                        }}
-                                                    >
-                                                        <Option value="staff">
-                                                            Staff
-                                                        </Option>
-                                                        <Option value="housekeeper">
-                                                            Housekeeper
-                                                        </Option>
-                                                        <Option value="cashier">
-                                                            Cashier
-                                                        </Option>
-                                                    </Select>
-                                                </Form.Item>
-                                            </div>
-                                            <div>
-                                                <span className="sc-field-label">
-                                                    Person
-                                                </span>
-                                                <Form.Item
-                                                    name="selectedUser"
-                                                    style={{ margin: 0 }}
-                                                >
-                                                    <Select
-                                                        className="sc-select"
-                                                        placeholder="Select person"
-                                                        onChange={(value) =>
-                                                            setSelectedUser(
-                                                                value,
-                                                            )
-                                                        }
-                                                        disabled={!selectedRole}
-                                                        allowClear
-                                                        showSearch
-                                                        optionFilterProp="children"
-                                                        style={{
-                                                            width: "100%",
-                                                        }}
-                                                    >
-                                                        {users
-                                                            .filter(
-                                                                (u) =>
-                                                                    u.role?.toLowerCase() ===
-                                                                    selectedRole.toLowerCase(),
-                                                            )
-                                                            .map((u) => (
-                                                                <Option
-                                                                    key={u.id}
-                                                                    value={u.id}
-                                                                >
-                                                                    {
-                                                                        u.first_name
-                                                                    }{" "}
-                                                                    {
-                                                                        u.last_name
-                                                                    }
-                                                                </Option>
-                                                            ))}
-                                                    </Select>
-                                                </Form.Item>
-                                            </div>
-                                        </div>
-                                    </div>
-                                )}
-
-                                <hr className="sc-divider" />
-
-                                <button
-                                    type="button"
-                                    className="sc-btn-primary"
-                                    onClick={handleSubmit}
-                                    disabled={submitting}
-                                >
-                                    {submitting
-                                        ? editingId
-                                            ? "Updating..."
-                                            : "Creating..."
-                                        : editingId
-                                          ? "Update Transaction"
-                                          : "Create Transaction"}
-                                </button>
-                            </Form>
-                        </Spin>
-                    </div>
-                </div>
-
-                {/* Table Card */}
-                <div className="sc-card">
-                    <div className="sc-card-header">
-                        <h2 className="sc-card-title">Transaction History</h2>
-                        <span className="sc-count-badge">
-                            {transactions.length} records
-                        </span>
-                    </div>
-                    <div style={{ padding: "0 0 4px 0" }}>
-                        <Spin spinning={loading}>
-                            <Table
-                                className="sc-table"
-                                columns={columns}
-                                dataSource={transactions}
-                                rowKey="id"
-                                pagination={{
-                                    pageSize: 10,
-                                    showSizeChanger: true,
-                                    showTotal: (total) =>
-                                        `${total} total transactions`,
-                                    style: { padding: "16px 24px", margin: 0 },
-                                }}
-                                // scroll={{ x: 800 }}
-                            />
-                        </Spin>
-                    </div>
-                </div>
-                <Modal
-                    title="Add New Category"
-                    open={categoryModalOpen}
-                    centered
-                    width={420}
-                    destroyOnClose
-                    okText="Add Category"
-                    cancelText="Cancel"
-                    onCancel={() => {
-                        setCategoryModalOpen(false);
-                        setNewCategory("");
-                    }}
-                    onOk={async () => {
-                        if (!newCategory.trim()) {
-                            message.warning("Please enter category name");
-                            return;
-                        }
-
-                        try {
-                            await api.post("/cash-categories", {
-                                name: newCategory,
-                            });
-
-                            message.success("Category added successfully");
-
-                            setCategoryModalOpen(false);
-                            setNewCategory("");
-
-                            fetchAll();
-                        } catch (err: any) {
-                            message.error(
-                                err.response?.data?.message ||
-                                    "Failed to add category",
-                            );
-                        }
-                    }}
-                >
-                    <Form layout="vertical">
-                        <Form.Item
-                            label="Category Name"
-                            style={{ marginBottom: 0 }}
-                        >
-                            <Input
-                                size="large"
-                                placeholder="e.g. Transportation"
-                                value={newCategory}
-                                onChange={(e) => setNewCategory(e.target.value)}
-                                onPressEnter={(e) => {
-                                    e.preventDefault();
-                                }}
-                            />
-                        </Form.Item>
-                    </Form>
-                </Modal>
+                )}
             </div>
-        </>
+
+            {/* ─── ADD CATEGORY DIALOG ─────────────────────────────────────── */}
+            <Dialog
+                open={categoryModalOpen}
+                onOpenChange={(open) => {
+                    if (addingCategory) return;
+                    setCategoryModalOpen(open);
+                    if (!open) setNewCategory("");
+                }}
+            >
+                <DialogContent
+                    onOpenAutoFocus={(e) => e.preventDefault()}
+                    className="!flex !w-[calc(100vw-2rem)] !flex-col !gap-0 !overflow-hidden !rounded-2xl !border !border-slate-200 !bg-white !p-0 !shadow-xl !outline-none !ring-0 focus:!outline-none focus-visible:!outline-none focus-visible:!ring-0 sm:!max-w-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 data-[state=open]:zoom-in-95 data-[state=closed]:zoom-out-95 data-[state=open]:slide-in-from-bottom-2 duration-200 [&>button]:right-5 [&>button]:top-5 [&>button]:rounded-md [&>button]:opacity-60 [&>button]:ring-0 [&>button]:ring-offset-0 [&>button]:hover:opacity-100 [&>button]:focus:outline-none [&>button]:focus:ring-0"
+                >
+                    <DialogHeader className="shrink-0 border-b border-slate-200 bg-white px-6 py-4 text-left">
+                        <DialogTitle className="text-base font-bold uppercase tracking-wide text-slate-900">
+                            Add Category
+                        </DialogTitle>
+                        <DialogDescription className="mt-1 text-xs text-slate-500">
+                            Create a new category for your expenses.
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    <div className="space-y-2 px-6 py-6">
+                        <Label className={labelCls}>Category name</Label>
+                        <Input
+                            value={newCategory}
+                            onChange={(e) => setNewCategory(e.target.value)}
+                            onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    handleAddCategory();
+                                }
+                            }}
+                            placeholder="e.g. Transportation"
+                            maxLength={50}
+                            className={inputCls}
+                        />
+                    </div>
+
+                    <div className="flex shrink-0 items-center justify-end gap-3 border-t border-slate-200 bg-white px-6 py-4">
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setCategoryModalOpen(false);
+                                setNewCategory("");
+                            }}
+                            disabled={addingCategory}
+                            className={`${secondaryBtnCls} !h-10 min-w-[100px] disabled:opacity-60`}
+                        >
+                            Cancel
+                        </button>
+                        <Button
+                            type="button"
+                            onClick={handleAddCategory}
+                            disabled={addingCategory}
+                            className={`${primaryBtnCls} !h-10 min-w-[130px]`}
+                        >
+                            {addingCategory && (
+                                <BarSpinner className="mr-2 size-4" />
+                            )}
+                            Add Category
+                        </Button>
+                    </div>
+                </DialogContent>
+            </Dialog>
+
+            {/* ─── DELETE CONFIRM ──────────────────────────────────────────── */}
+            <AlertDialog
+                open={!!deleteTarget}
+                onOpenChange={(open) => {
+                    if (!open && !deleting) setDeleteTarget(null);
+                }}
+            >
+                <AlertDialogContent className="!gap-0 !overflow-hidden !rounded-2xl !border !border-slate-200 !bg-white !p-0 !shadow-xl !outline-none !ring-0 focus:!outline-none focus-visible:!ring-0 sm:!max-w-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 data-[state=open]:zoom-in-95 data-[state=closed]:zoom-out-95 data-[state=open]:slide-in-from-bottom-2 duration-200">
+                    <AlertDialogHeader className="px-6 pb-5 pt-6 text-left">
+                        <AlertDialogTitle className="text-sm font-bold text-slate-900">
+                            Delete this transaction?
+                        </AlertDialogTitle>
+                        <AlertDialogDescription className="text-xs text-slate-500">
+                            {deleteTarget
+                                ? `${deleteTarget.type === "pay_in" ? "Deposit" : "Expense"} of ${peso(deleteTarget.amount)} will be removed and your expected cash will be recalculated. This cannot be undone.`
+                                : ""}
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <div className="flex items-center justify-end gap-3 border-t border-slate-200 bg-white px-6 py-4">
+                        <AlertDialogCancel
+                            disabled={deleting}
+                            className={`${secondaryBtnCls} !mt-0 !h-10 min-w-[100px]`}
+                        >
+                            Cancel
+                        </AlertDialogCancel>
+                        <AlertDialogAction
+                            onClick={(e) => {
+                                e.preventDefault();
+                                confirmDelete();
+                            }}
+                            disabled={deleting}
+                            className="!h-10 min-w-[100px] rounded-lg bg-red-600 px-4 text-xs font-semibold text-white shadow-sm hover:bg-red-700 disabled:opacity-60"
+                        >
+                            {deleting && (
+                                <BarSpinner className="mr-2 size-4" />
+                            )}
+                            Delete
+                        </AlertDialogAction>
+                    </div>
+                </AlertDialogContent>
+            </AlertDialog>
+        </div>
     );
 }

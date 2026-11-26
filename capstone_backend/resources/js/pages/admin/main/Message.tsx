@@ -24,6 +24,7 @@ import { Textarea } from "@/components/ui/textarea";
 import api from "@/services/api";
 import Echo from "@/services/echo";
 import PageLoader from "@/components/PageLoader";
+import InlineLoader from "@/components/InlineLoader";
 import nProgress from "nprogress";
 import "nprogress/nprogress.css";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -63,6 +64,26 @@ function initial(u: ChatUser | null | undefined): string {
     const name = fullName(u);
 
     return name.charAt(0).toUpperCase() || "G";
+}
+
+function formatRole(role?: string): string {
+    if (!role) return "Guest";
+
+    const normalized = role.toLowerCase().trim();
+
+    const roleLabels: Record<string, string> = {
+        guest: "Guest",
+        admin: "Admin",
+        administrator: "Admin",
+        staff: "Staff",
+        cashier: "Cashier",
+        housekeeper: "Housekeeper",
+    };
+
+    return (
+        roleLabels[normalized] ||
+        normalized.charAt(0).toUpperCase() + normalized.slice(1)
+    );
 }
 
 // ======================================================
@@ -284,15 +305,11 @@ function MessageThread({
             >
                 {/* LOADING SPINNER */}
                 {messagesLoading ? (
-                    <div className="flex h-full items-center justify-center">
-                        <div className="flex flex-col items-center gap-2">
-                            <Loader2 className="h-6 w-6 animate-spin text-emerald-600" />
-
-                            <span className="text-xs text-slate-400">
-                                Loading messages...
-                            </span>
-                        </div>
-                    </div>
+                    <InlineLoader
+                        size={80}
+                        label="Loading messages..."
+                        className="h-full"
+                    />
                 ) : messages.length === 0 ? (
                     /* EMPTY CHAT */
                     <div className="flex h-full items-center justify-center">
@@ -448,6 +465,9 @@ function MessageThread({
 
 export default function Message() {
     const user = JSON.parse(localStorage.getItem("user") || "null");
+    const isAdmin = ["admin", "administrator"].includes(
+        user?.role?.toLowerCase().trim(),
+    );
     const queryClient = useQueryClient();
 
     const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -460,9 +480,9 @@ export default function Message() {
 
     const [search, setSearch] = useState("");
 
-    const [roleFilter, setRoleFilter] = useState<"all" | "guest" | "staff">(
-        "all",
-    );
+    const [roleFilter, setRoleFilter] = useState<
+        "all" | "guest" | "staff" | "admin"
+    >("all");
 
     const [showUserPicker, setShowUserPicker] = useState(false);
 
@@ -608,18 +628,39 @@ export default function Message() {
         const q = search.trim().toLowerCase();
 
         return conversations.filter((c) => {
+            const userRole = c.user?.role?.toLowerCase().trim();
+
+            // Hide admin conversations when the logged-in user is an admin
             if (
-                roleFilter !== "all" &&
-                c.user?.role?.toLowerCase() !== roleFilter
+                isAdmin &&
+                ["admin", "administrator"].includes(userRole || "")
             ) {
                 return false;
+            }
+
+            if (roleFilter !== "all") {
+                const matchesRole =
+                    roleFilter === "admin"
+                        ? ["admin", "administrator"].includes(userRole || "")
+                        : userRole === roleFilter;
+
+                if (!matchesRole) return false;
             }
 
             if (!q) return true;
 
             return fullName(c.user).toLowerCase().includes(q);
         });
-    }, [conversations, search, roleFilter]);
+    }, [conversations, search, roleFilter, isAdmin]);
+
+    // FILTER NEW MESSAGE USERS BY NAME
+    const filteredUsers = useMemo(() => {
+        const q = search.trim().toLowerCase();
+
+        if (!q) return allUsers;
+
+        return allUsers.filter((u) => fullName(u).toLowerCase().includes(q));
+    }, [allUsers, search]);
 
     // ==================================================
     // SELECTED CONVERSATION
@@ -733,6 +774,7 @@ export default function Message() {
                                 const next = !showUserPicker;
 
                                 setShowUserPicker(next);
+                                setSearch("");
 
                                 if (next) {
                                     fetchAllUsers();
@@ -766,7 +808,10 @@ export default function Message() {
                         </div>
 
                         <div className="flex gap-1.5">
-                            {["all", "guest", "staff"].map((type) => (
+                            {(isAdmin
+                                ? ["all", "guest", "staff", "cashier"]
+                                : ["all", "guest", "admin"]
+                            ).map((type) => (
                                 <button
                                     key={type}
                                     onClick={() => setRoleFilter(type as any)}
@@ -783,6 +828,23 @@ export default function Message() {
                     </div>
                 )}
 
+                {/* NEW MESSAGE SEARCH */}
+                {showUserPicker && (
+                    <div className="shrink-0 border-b border-slate-100 px-3 py-3">
+                        <div className="relative">
+                            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+
+                            <input
+                                type="text"
+                                value={search}
+                                onChange={(e) => setSearch(e.target.value)}
+                                placeholder="Search users..."
+                                className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-8 pr-3 text-xs placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                            />
+                        </div>
+                    </div>
+                )}
+
                 {/* ==================================================
                     SIDEBAR LIST
                 ================================================== */}
@@ -792,25 +854,23 @@ export default function Message() {
 
                     {showUserPicker ? (
                         allUsersLoading ? (
-                            <div className="flex h-full items-center justify-center">
-                                <div className="flex flex-col items-center gap-2">
-                                    <Loader2 className="h-6 w-6 animate-spin text-emerald-600" />
-
-                                    <span className="text-xs text-slate-400">
-                                        Loading users...
-                                    </span>
-                                </div>
-                            </div>
-                        ) : allUsers.length === 0 ? (
+                            <InlineLoader
+                                size={64}
+                                label="Loading users..."
+                                className="h-full"
+                            />
+                        ) : filteredUsers.length === 0 ? (
                             <div className="px-4 py-10 text-center text-sm text-slate-400">
-                                No users found.
+                                {search.trim()
+                                    ? "No users match your search."
+                                    : "No users found."}
                             </div>
                         ) : (
-                            allUsers.map((u) => (
+                            filteredUsers.map((u) => (
                                 <button
                                     key={u.id}
                                     onClick={() => handleSelectNewUser(u)}
-                                    className="flex w-full items-center gap-3 px-4 py-2 text-left transition hover:bg-slate-50"
+                                    className="flex w-full items-center gap-3 px-4 py-4 text-left transition hover:bg-slate-50"
                                 >
                                     <Avatar className="h-8 w-8 shrink-0 overflow-hidden border-0 ring-0 shadow-none">
                                         <AvatarImage
@@ -824,12 +884,12 @@ export default function Message() {
                                     </Avatar>
 
                                     <div className="min-w-0 flex-1">
-                                        <p className="truncate text-sm font-semibold text-slate-900">
+                                        <p className="m-0 truncate text-sm font-semibold leading-5 text-slate-900">
                                             {fullName(u)}
                                         </p>
 
-                                        <p className="-mt-0.5 truncate text-xs capitalize text-slate-400">
-                                            {u.role}
+                                        <p className="m-0 mt-0.5 truncate text-xs leading-4 text-slate-400">
+                                            {formatRole(u.role)}
                                         </p>
                                     </div>
                                 </button>
@@ -838,15 +898,11 @@ export default function Message() {
                     ) : loading ? (
                         /* CONVERSATION LOADING */
 
-                        <div className="flex h-full items-center justify-center">
-                            <div className="flex flex-col items-center gap-2">
-                                <Loader2 className="h-6 w-6 animate-spin text-emerald-600" />
-
-                                <span className="text-xs text-slate-400">
-                                    Loading conversations...
-                                </span>
-                            </div>
-                        </div>
+                        <InlineLoader
+                            size={64}
+                            label="Loading conversations..."
+                            className="h-full"
+                        />
                     ) : filteredList.length === 0 ? (
                         <div className="px-4 py-10 text-center text-sm text-slate-400">
                             No conversations found.
@@ -860,7 +916,7 @@ export default function Message() {
                                 <button
                                     key={c.user.id}
                                     onClick={() => handleSelectConversation(c)}
-                                    className={`relative flex w-full items-center gap-3 px-4 py-2 text-left transition ${
+                                    className={`relative flex w-full items-center gap-3 px-4 py-4 text-left transition ${
                                         isActive
                                             ? "bg-emerald-50"
                                             : "hover:bg-slate-50"
@@ -878,25 +934,37 @@ export default function Message() {
                                     </Avatar>
 
                                     <div className="min-w-0 flex-1">
-                                        <div className="flex items-center justify-between gap-2">
-                                            <p className="truncate text-sm font-semibold text-slate-900">
-                                                {fullName(c.user)}
+                                        <div className="min-w-0 flex-1">
+                                            {/* NAME + ROLE */}
+                                            <div className="flex min-w-0 items-center justify-between gap-2">
+                                                <p className="m-0 min-w-0 truncate text-sm font-semibold leading-5 text-slate-900">
+                                                    {fullName(c.user)}
+                                                </p>
+
+                                                <div className="flex shrink-0 items-center gap-2">
+                                                    {c.unread > 0 && (
+                                                        <span className="rounded-full bg-blue-500 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                                                            {c.unread}
+                                                        </span>
+                                                    )}
+
+                                                    <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[9px] font-medium leading-3 text-slate-500">
+                                                        {formatRole(
+                                                            c.user.role,
+                                                        )}
+                                                    </span>
+                                                </div>
+                                            </div>
+
+                                            {/* LAST MESSAGE */}
+                                            <p className="m-0 mt-1 truncate text-xs leading-4 text-slate-400">
+                                                {c.last_sender_id ===
+                                                    user?.id && (
+                                                    <span>You: </span>
+                                                )}
+                                                {c.last_message}
                                             </p>
-
-                                            {c.unread > 0 && (
-                                                <span className="shrink-0 rounded-full bg-blue-500 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                                                    {c.unread}
-                                                </span>
-                                            )}
                                         </div>
-
-                                        <p className="-mt-0.5 truncate text-xs text-slate-400">
-                                            {c.last_sender_id === user?.id && (
-                                                <span>You: </span>
-                                            )}
-
-                                            {c.last_message}
-                                        </p>
                                     </div>
                                 </button>
                             );
@@ -908,7 +976,7 @@ export default function Message() {
 
                 <div className="shrink-0 border-t border-slate-100 px-4 py-2.5 text-xs text-slate-400">
                     {showUserPicker
-                        ? `${allUsers.length} users`
+                        ? `${filteredUsers.length} of ${allUsers.length} users`
                         : `Showing 1 to ${filteredList.length} of ${conversations.length} conversations`}
                 </div>
             </aside>
@@ -973,8 +1041,8 @@ export default function Message() {
                                     {fullName(selectedUser)}
                                 </h1>
 
-                                <p className="-mt-0.5 text-xs capitalize text-slate-400">
-                                    {selectedUser.role ?? "Guest"}
+                                <p className="-mt-0.5 text-xs text-slate-400">
+                                    {formatRole(selectedUser.role)}
                                 </p>
                             </div>
                         </div>

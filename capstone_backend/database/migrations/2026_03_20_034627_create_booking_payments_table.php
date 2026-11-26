@@ -17,6 +17,9 @@ return new class extends Migration
             $table->foreignId('booking_id')
                 ->constrained('bookings');
 
+            // Kapag damage-fee payment: room_incidents.id (walang FK dahil mas huli ang room_incidents)
+            $table->unsignedBigInteger('incident_id')->nullable()->index();
+
             $table->foreignId('shift_id')
                 ->nullable()
                 ->constrained('shifts')

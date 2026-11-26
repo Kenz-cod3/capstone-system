@@ -259,6 +259,9 @@ class HousekeeperController extends Controller
             'has_damage' => false,
         ]);
 
+        // Bagong cleaning log (o gagamitin ang bukas pa)
+        CleaningLogController::start($room->id, Auth::id());
+
         broadcast(new DashboardUpdated());
 
         return response()->json([
@@ -306,6 +309,20 @@ class HousekeeperController extends Controller
 
             'completed_at' => Carbon::now(),
         ]);
+
+        // Kung hindi pinindot ang Start, gagawa muna ng log para hindi mawala ang record.
+        // Kapag may bukas nang log, iyon ang gagamitin (walang duplicate).
+        CleaningLogController::start($room->id, Auth::id());
+        $log = CleaningLogController::finish($room->id);
+
+        // I-link ang mga report ng housekeeper na ito na wala pang cleaning log
+        if ($log) {
+            \App\Models\RoomIncident::where('room_id', $room->id)
+                ->where('cleaner_id', Auth::id())
+                ->whereNull('cleaning_log_id')
+                ->where('reported_at', '>=', now()->subDay())
+                ->update(['cleaning_log_id' => $log->id]);
+        }
 
         broadcast(new DashboardUpdated());
 
@@ -379,8 +396,13 @@ class HousekeeperController extends Controller
     | Completed rooms by this housekeeper
     |--------------------------------------------------------------------------
     */
+    public function history(Request $request)
+    {
+        return app(CleaningLogController::class)->history($request);
+    }
 
-    public function history()
+    // LUMA (hindi na ginagamit), puwede mo nang burahin
+    private function legacyHistory()
     {
         $rooms = Room::with([
             'roomType'

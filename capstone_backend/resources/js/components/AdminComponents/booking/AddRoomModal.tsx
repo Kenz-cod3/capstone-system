@@ -273,7 +273,6 @@ const AddRoomModal: React.FC<AddRoomModalProps> = ({
                 <Button
                     key="add"
                     type="primary"
-                    loading={submitting}
                     disabled={!selectedRoom}
                     onClick={handleSubmit}
                     style={{ background: MINT_GREEN, borderColor: MINT_GREEN }}

@@ -19,28 +19,54 @@ class BookingAddOnController extends Controller
         );
     }
 
-    // BookingAddOnController.php
+    /**
+     * Add-on transactions (paginated).
+     *
+     * Query params:
+     *  - page
+     *  - per_page  (1–100, default 10)
+     *  - search    (booking ref, room number, add-on name, guest name)
+     *  - type      (online | walk_in)
+     *
+     * Summary cards follow the same filters as the table.
+     */
     public function transactions(Request $request)
     {
-        $perPage = (int) ($request->per_page ?? 10);
-        $search  = $request->search;
+        $perPage = max(1, min((int) ($request->per_page ?? 10), 100));
+        $search  = trim((string) $request->search);
+        $type    = $request->type;
 
         $base = BookingAddOn::query();
 
-        if (!empty($search)) {
-            $base->where(function ($q) use ($search) {
+        // Booking type filter
+        if (in_array($type, ['online', 'walk_in'], true)) {
+            $base->whereHas('bookedRoom.booking', fn($b) =>
+                $b->where('booking_type', $type));
+        }
+
+        // Search
+        if ($search !== '') {
+            $like = "%{$search}%";
+
+            $base->where(function ($q) use ($like) {
                 $q->whereHas('addOn', fn($a) =>
-                $a->where('add_on_name', 'LIKE', "%{$search}%"))
+                    $a->where('add_on_name', 'LIKE', $like))
                     ->orWhereHas('bookedRoom.booking', fn($b) =>
-                    $b->where('booking_reference', 'LIKE', "%{$search}%"))
+                        $b->where('booking_reference', 'LIKE', $like))
                     ->orWhereHas('bookedRoom.room', fn($r) =>
-                    $r->where('room_number', 'LIKE', "%{$search}%"));
+                        $r->where('room_number', 'LIKE', $like))
+                    // Guest name (online)
+                    ->orWhereHas('bookedRoom.booking.user', fn($u) =>
+                        $u->whereRaw("CONCAT_WS(' ', first_name, last_name) LIKE ?", [$like]))
+                    // Guest name (walk-in)
+                    ->orWhereHas('bookedRoom.booking.walkInGuest', fn($g) =>
+                        $g->whereRaw("CONCAT_WS(' ', first_name, middle_name, last_name) LIKE ?", [$like]));
             });
         }
 
         // Revenue: huwag isama ang cancelled/refunded rooms
         $revenueQuery = (clone $base)->whereHas('bookedRoom', fn($q) =>
-        $q->whereNotIn('status', ['cancelled', 'refunded']));
+            $q->whereNotIn('status', ['cancelled', 'refunded']));
 
         $summary = [
             'total_records'  => (clone $base)->count(),

@@ -464,6 +464,7 @@ export default function Bookings() {
     const [checkoutBookingId, setCheckoutBookingId] = useState<
         number | undefined
     >(undefined);
+    const [checkingOut, setCheckingOut] = useState(false);
     const [checkoutRecord, setCheckoutRecord] = useState<BookingRow | null>(
         null,
     );
@@ -601,7 +602,34 @@ export default function Bookings() {
     }, []);
 
     const queryClient = useQueryClient();
+    const [busy, setBusy] = useState(false);
+    const runBusy = async <T,>(fn: () => Promise<T>): Promise<T> => {
+        setBusy(true);
+        try {
+            return await fn();
+        } finally {
+            setBusy(false);
+        }
+    };
 
+    // While busy: body gets "app-busy" (CSS shows the bar spinner and locks
+    // modal close), and Escape is blocked so the modal can't be dismissed.
+    useEffect(() => {
+        document.body.classList.toggle("app-busy", busy);
+
+        const blockEsc = (e: KeyboardEvent) => {
+            if (busy && e.key === "Escape") {
+                e.stopPropagation();
+                e.preventDefault();
+            }
+        };
+        document.addEventListener("keydown", blockEsc, true);
+
+        return () => {
+            document.body.classList.remove("app-busy");
+            document.removeEventListener("keydown", blockEsc, true);
+        };
+    }, [busy]);
     const getFilterOptions = () => {
         if (activeTab === "active") {
             return {
@@ -861,7 +889,7 @@ export default function Bookings() {
         requiresReason: boolean = true,
     ) => {
         if (userRole === "staff") {
-            action();
+            runBusy(() => action());
             return;
         }
 
@@ -913,15 +941,7 @@ export default function Bookings() {
                     }
                 }
 
-                await action(reason);
-
-                if (reason) {
-                    message.success(
-                        `${actionName} completed with override reason logged`,
-                    );
-                } else {
-                    message.success(`${actionName} completed`);
-                }
+                await runBusy(() => action(reason));
             },
         });
     };
@@ -1000,10 +1020,10 @@ export default function Bookings() {
                         style={{ fontSize: "11px" }}
                     />
                 ),
-                onOk: () => action(overrideReason),
+                onOk: () => runBusy(() => action(overrideReason)),
             });
         } else {
-            await action();
+            await runBusy(() => action());
         }
     };
 
@@ -1096,15 +1116,26 @@ export default function Bookings() {
         return false;
     };
 
-    const getLateCheckoutFee = (record: BookingRow | null): number => {
+    // Buong oras lang na lampas sa expected checkout ang binibilang
+    const getLateHours = (record: BookingRow | null): number => {
         if (!record?.expected_checkout_at) return 0;
 
-        const graceEnds =
-            new Date(record.expected_checkout_at).getTime() +
-            LATE_CHECKOUT_GRACE_MINUTES * 60 * 1000;
-        if (Date.now() <= graceEnds) return 0;
+        const minutesLate = Math.floor(
+            (Date.now() - new Date(record.expected_checkout_at).getTime()) /
+                60000,
+        );
+        if (minutesLate < LATE_CHECKOUT_GRACE_MINUTES) return 0;
 
-        return Number(record.room?.room_type?.late_checkout_fee ?? 0);
+        return Math.max(1, Math.floor(minutesLate / 60));
+    };
+
+    // Per hour: rate × bilang ng oras
+    const getLateCheckoutFee = (record: BookingRow | null): number => {
+        const hours = getLateHours(record);
+        if (hours <= 0) return 0;
+
+        const rate = Number(record?.room?.room_type?.late_checkout_fee ?? 0);
+        return rate * hours;
     };
 
     const confirmCheckout = async () => {
@@ -1166,6 +1197,7 @@ export default function Bookings() {
         }
 
         const action = async (reason?: string) => {
+            setCheckingOut(true);
             try {
                 const bookedRoomId = checkoutRecord.booked_room_id;
 
@@ -1192,6 +1224,8 @@ export default function Bookings() {
                     error?.response?.data?.message ||
                         "Check Out failed. Please try again.",
                 );
+            } finally {
+                setCheckingOut(false);
             }
         };
 
@@ -1331,7 +1365,7 @@ export default function Bookings() {
         }
 
         try {
-            await submitExtend(payload.hours, payload.reason, 0);
+            await runBusy(() => submitExtend(payload.hours, payload.reason, 0));
         } catch {
             // error already shown
         }
@@ -1515,6 +1549,21 @@ export default function Bookings() {
         const target = checkInTarget;
         const fee = payload.fee ?? 0;
 
+        // I-validate MUNA bago maningil (damage fee, occupied, housekeeping, atbp.)
+        setBusy(true);
+        try {
+            await api.get(
+                `/booked-rooms/${target.bookedRoomId}/check-in-precheck`,
+            );
+        } catch (err: any) {
+            message.error(
+                err?.response?.data?.message || "Cannot check in this room.",
+            );
+            return;
+        } finally {
+            setBusy(false);
+        }
+
         if (fee > 0) {
             setCheckInModalVisible(false);
             const row = tableData.find(
@@ -1538,7 +1587,7 @@ export default function Bookings() {
         }
 
         try {
-            await submitCheckIn(payload.reason);
+            await runBusy(() => submitCheckIn(payload.reason));
         } catch {
             // error shown
         }
@@ -1639,7 +1688,7 @@ export default function Bookings() {
                     okText: "Confirm Manual Refund",
                     okButtonProps: { danger: true },
                     cancelText: "Cancel",
-                    onOk: () => submitRefund(record, true),
+                    onOk: () => runBusy(() => submitRefund(record, true)),
                 });
                 return;
             }
@@ -1660,7 +1709,7 @@ export default function Bookings() {
             okButtonProps: { danger: true },
             cancelText: "Cancel",
             centered: true,
-            onOk: () => submitRefund(record),
+            onOk: () => runBusy(() => submitRefund(record)),
         });
     };
 
@@ -2148,7 +2197,7 @@ export default function Bookings() {
                             });
                             return;
                         }
-                        handleRestore(record);
+                        runBusy(() => handleRestore(record));
                     },
                 },
                 {
@@ -3522,7 +3571,62 @@ export default function Bookings() {
                             background: white;
                             color: ${MINT_GREEN};
                         }
-                        
+
+                                               /* ===== Busy state for modals ===== */
+                        .app-busy .ant-modal:not(.ant-modal-confirm) .ant-btn-primary {
+                            pointer-events: none;
+                            opacity: 0.75;
+                        }
+                        .app-busy .ant-modal:not(.ant-modal-confirm) .ant-btn-primary:not(.ant-btn-loading)::before {
+                            content: "";
+                            display: inline-block;
+                            width: 14px;
+                            height: 14px;
+                            margin-right: 8px;
+                            vertical-align: -2px;
+                            flex-shrink: 0;
+                            /* fading tail, cut into 8 bars arranged in a ring */
+                            background: conic-gradient(from 0deg, transparent 0%, currentColor 100%);
+                            -webkit-mask-image:
+                                radial-gradient(circle, transparent 0 3px, #000 3px 7px, transparent 7px),
+                                repeating-conic-gradient(#000 0 14deg, transparent 14deg 45deg);
+                            -webkit-mask-composite: source-in;
+                            mask-image:
+                                radial-gradient(circle, transparent 0 3px, #000 3px 7px, transparent 7px),
+                                repeating-conic-gradient(#000 0 14deg, transparent 14deg 45deg);
+                            mask-composite: intersect;
+                            animation: btnSpin 0.8s steps(8) infinite;
+                        }
+                         @keyframes btnSpin {
+                            to { transform: rotate(360deg); }
+                        }
+                    /* hide antd's own spinner so only the bar spinner shows */
+                        .app-busy .ant-modal:not(.ant-modal-confirm) .ant-btn-loading-icon {
+                            display: none !important;
+                        }
+                        .app-busy .ant-modal:not(.ant-modal-confirm) .ant-btn-loading::before {
+                            display: none !important;
+                        }
+
+                        /* lock closing: X button, outside click, Cancel */
+                        .app-busy .ant-modal:not(.ant-modal-confirm) .ant-modal-close,
+                        .app-busy .ant-modal:not(.ant-modal-confirm) .ant-btn:not(.ant-btn-primary) {
+                            pointer-events: none;
+                            opacity: 0.5;
+                        }
+                        .app-busy .ant-modal-wrap:has(.ant-modal:not(.ant-modal-confirm)) {
+                            pointer-events: none;
+                        }
+                        .app-busy .ant-modal:not(.ant-modal-confirm) {
+                            pointer-events: auto;
+                        }
+
+                        @keyframes barBounce {
+                            0%, 100% { background-size: 3px 100%, 3px 40%, 3px 40%; }
+                            33%      { background-size: 3px 40%, 3px 100%, 3px 40%; }
+                            66%      { background-size: 3px 40%, 3px 40%, 3px 100%; }
+                        }
+
                         .avatar-skeleton {
                             border-radius: 50%;
                             background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
@@ -3839,14 +3943,19 @@ export default function Bookings() {
                 title="Check Out Guest"
                 open={checkoutModalVisible}
                 onCancel={() => {
+                    if (busy) return;
                     setCheckoutModalVisible(false);
                     setCheckoutBookingId(undefined);
                 }}
+                closable={!busy}
+                maskClosable={!busy}
+                keyboard={!busy}
                 centered
                 width={450}
                 footer={[
                     <Button
                         key="cancel"
+                        disabled={busy}
                         onClick={() => {
                             setCheckoutModalVisible(false);
                             setCheckoutBookingId(undefined);
@@ -3899,8 +4008,16 @@ export default function Bookings() {
                             description={
                                 <div>
                                     <div style={{ marginBottom: 8 }}>
-                                        Guest is checking out past the expected
-                                        checkout time. A late checkout fee of{" "}
+                                        Guest is{" "}
+                                        <strong>
+                                            {getLateHours(checkoutRecord)} hr(s)
+                                        </strong>{" "}
+                                        late × ₱
+                                        {Number(
+                                            checkoutRecord?.room?.room_type
+                                                ?.late_checkout_fee ?? 0,
+                                        ).toLocaleString()}
+                                        /hr. A late checkout fee of{" "}
                                         <strong>
                                             ₱
                                             {getLateCheckoutFee(

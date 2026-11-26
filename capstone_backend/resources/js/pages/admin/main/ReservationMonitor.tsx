@@ -13,6 +13,8 @@ import {
     User2,
 } from "lucide-react";
 import api from "@/services/api";
+import PageLoader from "@/components/PageLoader";
+import InlineLoader from "@/components/InlineLoader";
 
 /// ===============================
 // TYPES
@@ -287,6 +289,10 @@ export default function ReservationMonitor() {
         setCalendarMonth((d) => new Date(d.getFullYear(), d.getMonth() + 1, 1));
     const goToday = () => setCalendarMonth(new Date());
 
+    if (loading) {
+        return <PageLoader />;
+    }
+
     return (
         <div className="flex h-full w-full overflow-hidden bg-slate-50 text-slate-900">
             <style>
@@ -328,9 +334,11 @@ export default function ReservationMonitor() {
                 {/* LIST (only this area scrolls) */}
                 <div className="slim-scroll min-h-0 flex-1 divide-y divide-slate-100 overflow-y-auto">
                     {loading ? (
-                        <div className="px-4 py-10 text-center text-sm text-slate-400">
-                            Loading reservations…
-                        </div>
+                        <InlineLoader
+                            size={64}
+                            label="Loading reservations..."
+                            className="h-full min-h-[180px]"
+                        />
                     ) : bookings.length === 0 ? (
                         <div className="px-4 py-10 text-center text-sm text-slate-400">
                             No reservations found.

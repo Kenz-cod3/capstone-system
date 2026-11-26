@@ -2,8 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\DashboardUpdated;
 use App\Models\OrderPayment;
 use App\Models\Order;
+use App\Models\Shift;
+use App\Models\CashTransaction;
+use App\Models\Remittance;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
@@ -12,6 +16,16 @@ class OrderPaymentController extends Controller
 {
     // DEFAULT PER PAGE — ito ang magiging default kapag walang per_page sa request
     private const DEFAULT_PER_PAGE = 10;
+
+    // Naka-lock lang ang payment kung nauna ito sa huling remittance ng shift
+    private function isRemitted(OrderPayment $payment): bool
+    {
+        if (!$payment->shift_id) return false;
+
+        $last = Remittance::where('shift_id', $payment->shift_id)->latest('id')->first();
+
+        return $last && \Carbon\Carbon::parse($payment->payment_date)->lte($last->created_at);
+    }
 
     // GET ALL PAYMENTS (may SERVER-SIDE PAGINATION)
     public function index(Request $request)
@@ -27,24 +41,24 @@ class OrderPaymentController extends Controller
         $status = $request->input('payment_status');
 
         $query = OrderPayment::with([
-                'order.items.menuItem',
-                'order.cashier',
-                'user',
-            ])
+            'order.items.menuItem',
+            'order.cashier',
+            'user',
+        ])
             ->latest('id');
 
         // Search by reference, order #, o cashier name
         if (!empty($search)) {
             $query->where(function ($q) use ($search) {
                 $q->where('gcash_reference', 'LIKE', "%{$search}%")
-                  ->orWhere('order_id', $search)
-                  ->orWhereHas('order', function ($orderQuery) use ($search) {
-                      $orderQuery->where('order_number', 'LIKE', "%{$search}%");
-                  })
-                  ->orWhereHas('order.cashier', function ($cashierQuery) use ($search) {
-                      $cashierQuery->where('first_name', 'LIKE', "%{$search}%")
-                                   ->orWhere('last_name', 'LIKE', "%{$search}%");
-                  });
+                    ->orWhere('order_id', $search)
+                    ->orWhereHas('order', function ($orderQuery) use ($search) {
+                        $orderQuery->where('order_number', 'LIKE', "%{$search}%");
+                    })
+                    ->orWhereHas('order.cashier', function ($cashierQuery) use ($search) {
+                        $cashierQuery->where('first_name', 'LIKE', "%{$search}%")
+                            ->orWhere('last_name', 'LIKE', "%{$search}%");
+                    });
             });
         }
 
@@ -125,7 +139,25 @@ class OrderPaymentController extends Controller
 
         $change = max(0, $validated['amount'] - $due);
 
+        // Cash lang ang pumapasok sa drawer, kaya cash lang ang may shift
+        $shift = null;
+
+        if ($validated['payment_method'] === 'cash') {
+            $shift = Shift::where('opened_by', Auth::id())
+                ->where('department', 'restaurant')
+                ->whereNull('closed_at')
+                ->latest('opened_at')
+                ->first();
+
+            if (!$shift) {
+                return response()->json([
+                    'message' => 'Please open a shift first before accepting cash.'
+                ], 400);
+            }
+        }
+
         $payment = OrderPayment::create([
+            'shift_id'        => $shift?->id,
             'order_id'        => $order->id,
             'amount'          => $validated['amount'],
             'payment_method'  => $validated['payment_method'],
@@ -135,6 +167,7 @@ class OrderPaymentController extends Controller
             'change_amount'   => $change,
             'payment_date'    => now(),
         ]);
+
 
         if ($paymentStatus === 'paid') {
             $totalPaid = OrderPayment::where('order_id', $order->id)
@@ -160,6 +193,8 @@ class OrderPaymentController extends Controller
             ]);
         }
 
+        broadcast(new DashboardUpdated())->toOthers();
+
         return response()->json([
             'message' => $paymentStatus === 'paid'
                 ? 'Payment successful'
@@ -173,6 +208,12 @@ class OrderPaymentController extends Controller
     public function update(Request $request, $id)
     {
         $payment = OrderPayment::findOrFail($id);
+
+        if ($this->isRemitted($payment)) {
+            return response()->json([
+                'message' => 'This shift is already remitted. Cash payments can no longer be changed.'
+            ], 422);
+        }
 
         $validated = $request->validate([
             'amount'          => 'sometimes|numeric|min:0',
@@ -197,6 +238,8 @@ class OrderPaymentController extends Controller
             }
         }
 
+        broadcast(new DashboardUpdated())->toOthers();
+
         return response()->json([
             'message' => 'Payment updated',
             'data'    => $payment->load(['order', 'user']),
@@ -209,6 +252,12 @@ class OrderPaymentController extends Controller
         $payment = OrderPayment::findOrFail($id);
         $order   = $payment->order;
 
+        if ($this->isRemitted($payment)) {
+            return response()->json([
+                'message' => 'This shift is already remitted. Cash payments can no longer be deleted.'
+            ], 422);
+        }
+
         $payment->delete();
 
         $totalPaid = OrderPayment::where('order_id', $order->id)
@@ -220,6 +269,8 @@ class OrderPaymentController extends Controller
         } else {
             $order->update(['order_status' => 'pending']);
         }
+
+        broadcast(new DashboardUpdated())->toOthers();
 
         return response()->json([
             'message' => 'Payment deleted'

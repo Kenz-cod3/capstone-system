@@ -16,7 +16,7 @@ import {
   findNodeHandle,
   UIManager,
 } from "react-native";
-import { useRef, useState, useEffect } from "react";
+import { useRef, useState, useEffect, useCallback } from "react";
 import { useRouter } from "expo-router";
 import { register } from "../../services/authServices";
 import { LinearGradient } from "expo-linear-gradient";
@@ -38,6 +38,82 @@ type FieldKey =
   | "confirm"
   | null;
 
+type FormField =
+  | "firstName"
+  | "lastName"
+  | "contact"
+  | "address"
+  | "email"
+  | "password"
+  | "confirm";
+
+// ==================== VALIDATION HELPERS ====================
+const NAME_REGEX = /^[a-zA-ZÀ-ÿÑñ' .-]+$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const PHONE_REGEX = /^09\d{9}$/;
+
+const validateFirstName = (value: string): string | undefined => {
+  const v = value.trim();
+  if (!v) return "First name is required.";
+  if (v.length < 2) return "First name must be at least 2 characters.";
+  if (v.length > 50) return "First name is too long (max 50).";
+  if (!NAME_REGEX.test(v)) return "First name contains invalid characters.";
+  return undefined;
+};
+
+const validateLastName = (value: string): string | undefined => {
+  const v = value.trim();
+  if (!v) return "Last name is required.";
+  if (v.length < 2) return "Last name must be at least 2 characters.";
+  if (v.length > 50) return "Last name is too long (max 50).";
+  if (!NAME_REGEX.test(v)) return "Last name contains invalid characters.";
+  return undefined;
+};
+
+const validateContact = (value: string): string | undefined => {
+  const v = value.trim();
+  if (!v) return "Contact number is required.";
+  if (!/^\d+$/.test(v)) return "Contact number must contain digits only.";
+  if (v.length !== 11) return `Contact number must be 11 digits (${v.length}/11).`;
+  if (!PHONE_REGEX.test(v)) return "Contact number must start with 09.";
+  return undefined;
+};
+
+const validateAddress = (value: string): string | undefined => {
+  const v = value.trim();
+  if (!v) return "Address is required.";
+  if (v.length < 5) return "Address must be at least 5 characters.";
+  if (v.length > 200) return "Address is too long (max 200).";
+  return undefined;
+};
+
+const validateEmail = (value: string): string | undefined => {
+  const v = value.trim();
+  if (!v) return "Email address is required.";
+  if (!EMAIL_REGEX.test(v)) return "Please enter a valid email address.";
+  if (v.length > 100) return "Email address is too long.";
+  return undefined;
+};
+
+const validatePassword = (value: string): string | undefined => {
+  if (!value) return "Password is required.";
+  if (value.length < 8) return "Password must be at least 8 characters.";
+  if (value.length > 64) return "Password is too long (max 64).";
+  if (!/[A-Z]/.test(value)) return "Password must contain an uppercase letter.";
+  if (!/[a-z]/.test(value)) return "Password must contain a lowercase letter.";
+  if (!/\d/.test(value)) return "Password must contain a number.";
+  return undefined;
+};
+
+const validateConfirm = (
+  value: string,
+  password: string,
+): string | undefined => {
+  if (!value) return "Please confirm your password.";
+  if (value !== password) return "Passwords do not match.";
+  return undefined;
+};
+
 export default function Register() {
   const router = useRouter();
   const { height } = useWindowDimensions();
@@ -57,12 +133,35 @@ export default function Register() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<Record<FormField, string>>
+  >({});
+  const [touched, setTouched] = useState<Partial<Record<FormField, boolean>>>({});
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [focusedField, setFocusedField] = useState<FieldKey>(null);
 
   const isProcessing = useRef(false);
 
-  // All input refs
+  // ==================== HELPERS ====================
+  const clearFieldError = (field: FormField) => {
+    setFieldErrors((prev) => ({ ...prev, [field]: undefined }));
+    setError("");
+  };
+
+  const getInputStyle = (field: FormField) => [
+    styles.inputWrap,
+    fieldErrors[field] ? styles.inputWrapInvalid : null,
+  ];
+
+  const showFieldError = (field: FormField) => {
+    if (!fieldErrors[field]) return null;
+    return <Text style={styles.fieldError}>{fieldErrors[field]}</Text>;
+  };
+
+  const markTouched = (field: FormField) =>
+    setTouched((prev) => ({ ...prev, [field]: true }));
+
+  // ==================== REFS ====================
   const firstNameRef = useRef<TextInput>(null);
   const lastNameRef = useRef<TextInput>(null);
   const middleNameRef = useRef<TextInput>(null);
@@ -74,7 +173,7 @@ export default function Register() {
 
   const scrollRef = useRef<ScrollView>(null);
 
-  // Track keyboard height
+  // ==================== KEYBOARD ====================
   useEffect(() => {
     const showSub = Keyboard.addListener("keyboardDidShow", (e) => {
       setKeyboardHeight(e.endCoordinates.height);
@@ -82,24 +181,20 @@ export default function Register() {
     const hideSub = Keyboard.addListener("keyboardDidHide", () => {
       setKeyboardHeight(0);
     });
-
     return () => {
       showSub.remove();
       hideSub.remove();
     };
   }, []);
 
-  // Auto-scroll when focused field changes OR keyboard opens
   useEffect(() => {
     if (!focusedField) return;
     const t = setTimeout(() => scrollToFocused(focusedField), 250);
     return () => clearTimeout(t);
   }, [focusedField, keyboardHeight]);
 
-  // Scroll to the focused input so it stays above the keyboard
   const scrollToFocused = (field: FieldKey) => {
     if (!field || !scrollRef.current) return;
-
     const map: Record<string, React.RefObject<TextInput | null>> = {
       firstName: firstNameRef,
       lastName: lastNameRef,
@@ -110,24 +205,19 @@ export default function Register() {
       password: passwordRef,
       confirm: confirmRef,
     };
-
     const target = map[field]?.current;
     if (!target) return;
-
     const handle = findNodeHandle(target);
     if (!handle) return;
-
-    // @ts-ignore — getInnerViewNode exists at runtime
+    // @ts-ignore
     const scrollNode = scrollRef.current.getInnerViewNode
       ? scrollRef.current.getInnerViewNode()
       : findNodeHandle(scrollRef.current);
-
     UIManager.measureLayout(
       handle,
       scrollNode,
       () => {},
       (_x: number, y: number) => {
-        // Leave ~140px of space above the input so it clears the keyboard
         scrollRef.current?.scrollTo({
           y: Math.max(y - 140, 0),
           animated: true,
@@ -136,6 +226,98 @@ export default function Register() {
     );
   };
 
+  // ==================== VALIDATION (REAL-TIME) ====================
+  const validateField = useCallback(
+    (field: FormField, value: string) => {
+      let err: string | undefined;
+      switch (field) {
+        case "firstName":
+          err = validateFirstName(value);
+          break;
+        case "lastName":
+          err = validateLastName(value);
+          break;
+        case "contact":
+          err = validateContact(value);
+          break;
+        case "address":
+          err = validateAddress(value);
+          break;
+        case "email":
+          err = validateEmail(value);
+          break;
+        case "password":
+          err = validatePassword(value);
+          break;
+        case "confirm":
+          err = validateConfirm(value, password);
+          break;
+      }
+      setFieldErrors((prev) => ({ ...prev, [field]: err }));
+      return err;
+    },
+    [password],
+  );
+
+  // Validate all required fields at once
+  const validateAll = (): boolean => {
+    const errors: Partial<Record<FormField, string>> = {
+      firstName: validateFirstName(first_name),
+      lastName: validateLastName(last_name),
+      contact: validateContact(contact_number),
+      address: validateAddress(address),
+      email: validateEmail(email),
+      password: validatePassword(password),
+      confirm: validateConfirm(confirmPassword, password),
+    };
+
+    (Object.keys(errors) as FormField[]).forEach((k) => {
+      if (errors[k] === undefined) delete errors[k];
+    });
+
+    setFieldErrors(errors);
+
+    setTouched({
+      firstName: true,
+      lastName: true,
+      contact: true,
+      address: true,
+      email: true,
+      password: true,
+      confirm: true,
+    });
+
+    const firstInvalid = (
+      [
+        "firstName",
+        "lastName",
+        "contact",
+        "address",
+        "email",
+        "password",
+        "confirm",
+      ] as FormField[]
+    ).find((f) => errors[f]);
+
+    if (firstInvalid) {
+      const refMap: Record<FormField, React.RefObject<TextInput | null>> = {
+        firstName: firstNameRef,
+        lastName: lastNameRef,
+        contact: contactRef,
+        address: addressRef,
+        email: emailRef,
+        password: passwordRef,
+        confirm: confirmRef,
+      };
+      refMap[firstInvalid].current?.focus();
+      setError("Please fix the highlighted fields below.");
+      return false;
+    }
+
+    return true;
+  };
+
+  // ==================== SUBMIT ====================
   const handleRegister = async () => {
     if (loading || isProcessing.current || isNavigating) {
       console.log("Prevented double click");
@@ -144,26 +326,7 @@ export default function Register() {
 
     setError("");
 
-    if (!first_name || !last_name || !email || !password) {
-      setError("Please fill all required fields.");
-      return;
-    }
-
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
-      setError("Please enter a valid email address.");
-      return;
-    }
-
-    if (password.length < 8) {
-      setError("Password must be at least 8 characters.");
-      return;
-    }
-
-    if (password !== confirmPassword) {
-      setError("Passwords do not match.");
-      return;
-    }
+    if (!validateAll()) return;
 
     isProcessing.current = true;
     setLoading(true);
@@ -171,19 +334,18 @@ export default function Register() {
 
     try {
       const res = await register({
-        first_name,
-        middle_name: middle_name || null,
-        last_name,
-        contact_number: contact_number || null,
-        address: address || null,
-        email,
+        first_name: first_name.trim(),
+        middle_name: middle_name.trim() || null,
+        last_name: last_name.trim(),
+        contact_number: contact_number.trim(),
+        address: address.trim(),
+        email: email.trim().toLowerCase(),
         password,
         password_confirmation: confirmPassword,
       });
 
       console.log("REGISTER RESPONSE:", res);
 
-      // NOT VERIFIED CASE
       if (res?.message?.includes("not verified")) {
         Alert.alert(
           "Account Not Verified",
@@ -203,7 +365,10 @@ export default function Register() {
                 setIsNavigating(true);
                 router.replace({
                   pathname: "/auth/otp",
-                  params: { email, from: "register" },
+                  params: {
+                    email: email.trim().toLowerCase(),
+                    from: "register",
+                  },
                 });
               },
             },
@@ -215,15 +380,41 @@ export default function Register() {
       setIsNavigating(true);
       router.replace({
         pathname: "/auth/otp",
-        params: { email },
+        params: { email: email.trim().toLowerCase() },
       });
     } catch (e: any) {
       console.log("ERROR DATA:", e.response?.data);
 
-      if (
-        e.response?.status === 400 &&
-        e.response?.data?.message === "Email already registered"
-      ) {
+      const status = e.response?.status;
+      const data = e.response?.data;
+
+      // Laravel validation errors (422)
+      if (status === 422 && data?.errors) {
+        const serverErrors: Partial<Record<FormField, string>> = {};
+        const map: Record<string, FormField> = {
+          first_name: "firstName",
+          last_name: "lastName",
+          contact_number: "contact",
+          address: "address",
+          email: "email",
+          password: "password",
+        };
+        Object.keys(data.errors).forEach((key) => {
+          const field = map[key];
+          if (field) {
+            serverErrors[field] = Array.isArray(data.errors[key])
+              ? data.errors[key][0]
+              : String(data.errors[key]);
+          }
+        });
+        setFieldErrors((prev) => ({ ...prev, ...serverErrors }));
+        setError(data.message || "Please check the highlighted fields.");
+        isProcessing.current = false;
+        setLoading(false);
+        return;
+      }
+
+      if (status === 400 && data?.message === "Email already registered") {
         Alert.alert(
           "Registration Failed",
           "This email is already registered and verified. Please login instead.",
@@ -248,7 +439,7 @@ export default function Register() {
         );
       } else {
         const errorMessage =
-          e.response?.data?.message || "Registration failed. Please try again.";
+          data?.message || "Registration failed. Please try again.";
         setError(errorMessage);
         isProcessing.current = false;
         setLoading(false);
@@ -256,6 +447,7 @@ export default function Register() {
     }
   };
 
+  // ==================== RENDER ====================
   return (
     <View style={{ flex: 1, backgroundColor: CREAM }}>
       <StatusBar style="light" />
@@ -322,8 +514,7 @@ export default function Register() {
                     </Text>
 
                     <Text style={styles.heroScript}>
-                      "A quiet place to rest,{"\n"}
-                      a warm place to return."
+                      "A quiet place to rest,{"\n"}a warm place to return."
                     </Text>
 
                     <View
@@ -369,7 +560,6 @@ export default function Register() {
                 }),
               }}
             >
-              {/* Title */}
               <View style={{ marginBottom: 22 }}>
                 <View
                   style={{
@@ -398,7 +588,6 @@ export default function Register() {
                 </Text>
               </View>
 
-              {/* Error banner */}
               {!!error && (
                 <View style={styles.errorBox}>
                   <Text style={styles.errorText}>{error}</Text>
@@ -409,7 +598,7 @@ export default function Register() {
               <View style={{ flexDirection: "row", gap: 10 }}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.fieldLabel}>FIRST NAME *</Text>
-                  <View style={styles.inputWrap}>
+                  <View style={getInputStyle("firstName")}>
                     <Ionicons
                       name="person-outline"
                       size={15}
@@ -419,9 +608,17 @@ export default function Register() {
                     <TextInput
                       ref={firstNameRef}
                       value={first_name}
-                      onChangeText={setFirstName}
+                      onChangeText={(t) => {
+                        setFirstName(t);
+                        if (touched.firstName) validateField("firstName", t);
+                        else clearFieldError("firstName");
+                      }}
                       onFocus={() => setFocusedField("firstName")}
-                      onBlur={() => setFocusedField(null)}
+                      onBlur={() => {
+                        setFocusedField(null);
+                        markTouched("firstName");
+                        validateField("firstName", first_name);
+                      }}
                       placeholder="Juan"
                       placeholderTextColor="rgba(27,43,39,0.35)"
                       autoCapitalize="words"
@@ -431,11 +628,12 @@ export default function Register() {
                       style={styles.input}
                     />
                   </View>
+                  {showFieldError("firstName")}
                 </View>
 
                 <View style={{ flex: 1 }}>
                   <Text style={styles.fieldLabel}>LAST NAME *</Text>
-                  <View style={styles.inputWrap}>
+                  <View style={getInputStyle("lastName")}>
                     <Ionicons
                       name="person-outline"
                       size={15}
@@ -445,22 +643,31 @@ export default function Register() {
                     <TextInput
                       ref={lastNameRef}
                       value={last_name}
-                      onChangeText={setLastName}
+                      onChangeText={(t) => {
+                        setLastName(t);
+                        if (touched.lastName) validateField("lastName", t);
+                        else clearFieldError("lastName");
+                      }}
                       onFocus={() => setFocusedField("lastName")}
-                      onBlur={() => setFocusedField(null)}
+                      onBlur={() => {
+                        setFocusedField(null);
+                        markTouched("lastName");
+                        validateField("lastName", last_name);
+                      }}
                       placeholder="Dela Cruz"
                       placeholderTextColor="rgba(27,43,39,0.35)"
                       autoCapitalize="words"
                       returnKeyType="next"
-                      onSubmitEditing={() => contactRef.current?.focus()}
+                      onSubmitEditing={() => middleNameRef.current?.focus()}
                       editable={!loading}
                       style={styles.input}
                     />
                   </View>
+                  {showFieldError("lastName")}
                 </View>
               </View>
 
-              {/* Middle name */}
+              {/* Middle name (OPTIONAL) */}
               <Text style={[styles.fieldLabel, { marginTop: 16 }]}>
                 MIDDLE NAME
               </Text>
@@ -487,11 +694,11 @@ export default function Register() {
                 />
               </View>
 
-              {/* Contact */}
+              {/* Contact (REQUIRED) */}
               <Text style={[styles.fieldLabel, { marginTop: 16 }]}>
-                CONTACT NUMBER
+                CONTACT NUMBER *
               </Text>
-              <View style={styles.inputWrap}>
+              <View style={getInputStyle("contact")}>
                 <Ionicons
                   name="call-outline"
                   size={15}
@@ -501,24 +708,35 @@ export default function Register() {
                 <TextInput
                   ref={contactRef}
                   value={contact_number}
-                  onChangeText={setContactNumber}
+                  onChangeText={(text) => {
+                    const digits = text.replace(/\D/g, "").slice(0, 11);
+                    setContactNumber(digits);
+                    if (touched.contact) validateField("contact", digits);
+                    else clearFieldError("contact");
+                  }}
                   onFocus={() => setFocusedField("contact")}
-                  onBlur={() => setFocusedField(null)}
+                  onBlur={() => {
+                    setFocusedField(null);
+                    markTouched("contact");
+                    validateField("contact", contact_number);
+                  }}
                   placeholder="09XX XXX XXXX"
                   placeholderTextColor="rgba(27,43,39,0.35)"
-                  keyboardType="phone-pad"
+                  keyboardType="number-pad"
+                  maxLength={11}
                   returnKeyType="next"
                   onSubmitEditing={() => addressRef.current?.focus()}
                   editable={!loading}
                   style={styles.input}
                 />
               </View>
+              {showFieldError("contact")}
 
-              {/* Address */}
+              {/* Address (REQUIRED) */}
               <Text style={[styles.fieldLabel, { marginTop: 16 }]}>
-                ADDRESS
+                ADDRESS *
               </Text>
-              <View style={styles.inputWrap}>
+              <View style={getInputStyle("address")}>
                 <Ionicons
                   name="location-outline"
                   size={15}
@@ -528,10 +746,18 @@ export default function Register() {
                 <TextInput
                   ref={addressRef}
                   value={address}
-                  onChangeText={setAddress}
+                  onChangeText={(t) => {
+                    setAddress(t);
+                    if (touched.address) validateField("address", t);
+                    else clearFieldError("address");
+                  }}
                   onFocus={() => setFocusedField("address")}
-                  onBlur={() => setFocusedField(null)}
-                  placeholder="Optional"
+                  onBlur={() => {
+                    setFocusedField(null);
+                    markTouched("address");
+                    validateField("address", address);
+                  }}
+                  placeholder="House No., Street, Barangay, City"
                   placeholderTextColor="rgba(27,43,39,0.35)"
                   returnKeyType="next"
                   onSubmitEditing={() => emailRef.current?.focus()}
@@ -539,12 +765,13 @@ export default function Register() {
                   style={styles.input}
                 />
               </View>
+              {showFieldError("address")}
 
               {/* Email */}
               <Text style={[styles.fieldLabel, { marginTop: 16 }]}>
                 EMAIL ADDRESS *
               </Text>
-              <View style={styles.inputWrap}>
+              <View style={getInputStyle("email")}>
                 <Ionicons
                   name="mail-outline"
                   size={15}
@@ -554,9 +781,17 @@ export default function Register() {
                 <TextInput
                   ref={emailRef}
                   value={email}
-                  onChangeText={setEmail}
+                  onChangeText={(t) => {
+                    setEmail(t);
+                    if (touched.email) validateField("email", t);
+                    else clearFieldError("email");
+                  }}
                   onFocus={() => setFocusedField("email")}
-                  onBlur={() => setFocusedField(null)}
+                  onBlur={() => {
+                    setFocusedField(null);
+                    markTouched("email");
+                    validateField("email", email);
+                  }}
                   placeholder="you@example.com"
                   placeholderTextColor="rgba(27,43,39,0.35)"
                   autoCapitalize="none"
@@ -568,12 +803,13 @@ export default function Register() {
                   style={styles.input}
                 />
               </View>
+              {showFieldError("email")}
 
               {/* Password */}
               <Text style={[styles.fieldLabel, { marginTop: 16 }]}>
                 PASSWORD *
               </Text>
-              <View style={styles.inputWrap}>
+              <View style={getInputStyle("password")}>
                 <Ionicons
                   name="lock-closed-outline"
                   size={15}
@@ -583,9 +819,23 @@ export default function Register() {
                 <TextInput
                   ref={passwordRef}
                   value={password}
-                  onChangeText={setPassword}
+                  onChangeText={(t) => {
+                    setPassword(t);
+                    if (touched.password) validateField("password", t);
+                    else clearFieldError("password");
+                    if (touched.confirm) {
+                      setFieldErrors((prev) => ({
+                        ...prev,
+                        confirm: validateConfirm(confirmPassword, t),
+                      }));
+                    }
+                  }}
                   onFocus={() => setFocusedField("password")}
-                  onBlur={() => setFocusedField(null)}
+                  onBlur={() => {
+                    setFocusedField(null);
+                    markTouched("password");
+                    validateField("password", password);
+                  }}
                   placeholder="At least 8 characters"
                   placeholderTextColor="rgba(27,43,39,0.35)"
                   secureTextEntry={!showPassword}
@@ -607,12 +857,13 @@ export default function Register() {
                   />
                 </TouchableOpacity>
               </View>
+              {showFieldError("password")}
 
               {/* Confirm Password */}
               <Text style={[styles.fieldLabel, { marginTop: 16 }]}>
                 CONFIRM PASSWORD *
               </Text>
-              <View style={styles.inputWrap}>
+              <View style={getInputStyle("confirm")}>
                 <Ionicons
                   name="lock-closed-outline"
                   size={15}
@@ -622,9 +873,17 @@ export default function Register() {
                 <TextInput
                   ref={confirmRef}
                   value={confirmPassword}
-                  onChangeText={setConfirmPassword}
+                  onChangeText={(t) => {
+                    setConfirmPassword(t);
+                    if (touched.confirm) validateField("confirm", t);
+                    else clearFieldError("confirm");
+                  }}
                   onFocus={() => setFocusedField("confirm")}
-                  onBlur={() => setFocusedField(null)}
+                  onBlur={() => {
+                    setFocusedField(null);
+                    markTouched("confirm");
+                    validateField("confirm", confirmPassword);
+                  }}
                   placeholder="Re-enter password"
                   placeholderTextColor="rgba(27,43,39,0.35)"
                   secureTextEntry={!showConfirmPassword}
@@ -648,6 +907,7 @@ export default function Register() {
                   />
                 </TouchableOpacity>
               </View>
+              {showFieldError("confirm")}
 
               {/* Register button */}
               <TouchableOpacity
@@ -700,9 +960,7 @@ export default function Register() {
                   marginTop: 22,
                 }}
               >
-                <Text style={styles.loginText}>
-                  Already have an account?{" "}
-                </Text>
+                <Text style={styles.loginText}>Already have an account? </Text>
                 <TouchableOpacity
                   onPress={() => !loading && router.push("/auth/login")}
                   disabled={loading}
@@ -730,10 +988,7 @@ export default function Register() {
               </View>
             </View>
 
-            {/* ============ DYNAMIC KEYBOARD SPACER ============ */}
-            {keyboardHeight > 0 && (
-              <View style={{ height: keyboardHeight }} />
-            )}
+            {keyboardHeight > 0 && <View style={{ height: keyboardHeight }} />}
           </ScrollView>
         </TouchableWithoutFeedback>
       </KeyboardAvoidingView>
@@ -823,11 +1078,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     height: 50,
   },
+  inputWrapInvalid: {
+    borderColor: "#DC2626",
+    backgroundColor: "#FEF2F2",
+  },
   input: {
     flex: 1,
     fontSize: 14,
     color: INK,
     paddingVertical: 0,
+  },
+  fieldError: {
+    color: "#DC2626",
+    fontSize: 11,
+    marginTop: 6,
+    marginLeft: 4,
   },
 
   registerText: {

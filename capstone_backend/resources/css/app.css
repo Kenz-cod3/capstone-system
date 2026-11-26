@@ -5,13 +5,23 @@
 @tailwind components;
 @tailwind utilities;
 
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* =====================================================================
+   1. DESIGN TOKENS
+   ===================================================================== */
 @layer base {
+    /* ... (Panatilihin mo lang ang buong DESIGN TOKENS at .dark section mo) ... */
     .theme {
         --font-heading: var(--font-sans);
         --font-sans: "Geist Variable", sans-serif;
     }
 
     :root {
+        --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+        color-scheme: light;
+
+        /* shadcn / base tokens */
         --background: oklch(1 0 0);
         --foreground: oklch(0.145 0 0);
         --card: oklch(1 0 0);
@@ -45,6 +55,7 @@
         --sidebar-border: oklch(0.922 0 0);
         --sidebar-ring: oklch(0.708 0 0);
 
+        /* Mint palette */
         --mint-50: #f0fdf4;
         --mint-100: #dcfce7;
         --mint-200: #bbf7d0;
@@ -55,98 +66,61 @@
         --mint-700: #15803d;
         --mint-800: #166534;
         --mint-900: #14532d;
-    }
 
-    /* Custom utility classes */
-    .bg-mint-50 {
-        background-color: var(--mint-50);
-    }
+        /* Semantic app tokens */
+        --accent-brand: #10b981;
+        --accent-brand-soft: #34d399;
+        --accent-brand-ring: rgba(52, 211, 153, 0.15);
 
-    .bg-mint-100 {
-        background-color: var(--mint-100);
-    }
+        --surface: #ffffff;
+        --surface-muted: #f8fafc;
+        --line: #e5e7eb;
+        --line-soft: #f1f5f9;
 
-    .bg-mint-200 {
-        background-color: var(--mint-200);
-    }
+        --table-head-from: #f8fafc;
+        --table-head-to: #f1f5f9;
+        --table-head-text: #0f172a;
+        --row-hover: #f8fffc;
+        --row-selected: #ecfdf5;
+        --card-shadow: 0 4px 16px rgba(15, 23, 42, 0.05);
 
-    .bg-mint-300 {
-        background-color: var(--mint-300);
-    }
+        --picker-bg: #fafafa;
+        --picker-bg-hover: #f5f5f5;
+        --search-border: #6ee7b7;
 
-    .bg-mint-400 {
-        background-color: var(--mint-400);
-    }
+        --scroll-track: transparent;
+        --scroll-thumb: rgba(15, 23, 42, 0.22);
+        --scroll-thumb-hover: rgba(15, 23, 42, 0.42);
+        --scroll-shadow: rgba(15, 23, 42, 0.22);
 
-    .bg-mint-500 {
-        background-color: var(--mint-500);
-    }
+        --theme-fade: 0.35s;
 
-    .bg-mint-600 {
-        background-color: var(--mint-600);
-    }
-
-    .bg-mint-700 {
-        background-color: var(--mint-700);
-    }
-
-    .bg-mint-800 {
-        background-color: var(--mint-800);
-    }
-
-    .bg-mint-900 {
-        background-color: var(--mint-900);
-    }
-
-    .text-mint-50 {
-        color: var(--mint-50);
-    }
-
-    .text-mint-100 {
-        color: var(--mint-100);
-    }
-
-    .text-mint-200 {
-        color: var(--mint-200);
-    }
-
-    .text-mint-300 {
-        color: var(--mint-300);
-    }
-
-    .text-mint-400 {
-        color: var(--mint-400);
-    }
-
-    .text-mint-500 {
-        color: var(--mint-500);
-    }
-
-    .text-mint-600 {
-        color: var(--mint-600);
-    }
-
-    .text-mint-700 {
-        color: var(--mint-700);
-    }
-
-    .text-mint-800 {
-        color: var(--mint-800);
-    }
-
-    .text-mint-900 {
-        color: var(--mint-900);
-    }
-
-    .border-mint-200 {
-        border-color: var(--mint-200);
-    }
-
-    .border-mint-300 {
-        border-color: var(--mint-300);
+        /* Staff layout tokens */
+        --app-bg: #eef0ea;
+        --panel: #ffffff;
+        --panel-glass: rgba(255, 255, 255, 0.9);
+        --panel-hover: #f5f6f2;
+        --border-strong: #e3e6dc;
+        --border-soft: #dde1d7;
+        --ink: #1c2420;
+        --ink-2: #3c423a;
+        --ink-3: #5c6258;
+        --ink-4: #8a8f83;
+        --brand-text: #2fa876;
+        --chip-bg: #eaf8f1;
+        --chip-border: #cfeedd;
+        --danger-hover: #fbe9e6;
+        --danger-ink: #a1402f;
+        --danger-ink-2: #8a3226;
+        --warn-bg: #fefce8;
+        --warn-border: #fef08a;
+        --warn-hover: #fef9c3;
+        --warn-ink: #a16207;
     }
 
     .dark {
+        color-scheme: dark;
+
         --background: oklch(0.145 0 0);
         --foreground: oklch(0.985 0 0);
         --card: oklch(0.205 0 0);
@@ -178,207 +152,428 @@
         --sidebar-accent-foreground: oklch(0.985 0 0);
         --sidebar-border: oklch(1 0 0 / 10%);
         --sidebar-ring: oklch(0.556 0 0);
+
+        --accent-brand: #10b981;
+        --accent-brand-soft: #34d399;
+        --accent-brand-ring: rgba(52, 211, 153, 0.25);
+
+        --surface: oklch(0.205 0 0);
+        --surface-muted: oklch(0.18 0 0);
+        --line: rgba(255, 255, 255, 0.1);
+        --line-soft: rgba(255, 255, 255, 0.06);
+
+        --table-head-from: oklch(0.25 0 0);
+        --table-head-to: oklch(0.22 0 0);
+        --table-head-text: #f1f5f9;
+        --row-hover: rgba(16, 185, 129, 0.08);
+        --row-selected: rgba(16, 185, 129, 0.16);
+        --card-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+
+        --picker-bg: rgba(255, 255, 255, 0.04);
+        --picker-bg-hover: rgba(255, 255, 255, 0.08);
+        --search-border: rgba(52, 211, 153, 0.5);
+
+        --scroll-track: transparent;
+        --scroll-thumb: rgba(255, 255, 255, 0.22);
+        --scroll-thumb-hover: rgba(255, 255, 255, 0.4);
+        --scroll-shadow: rgba(0, 0, 0, 0.6);
+
+        /* Staff layout tokens */
+        --app-bg: #0b0f0d;
+        --panel: #131917;
+        --panel-glass: rgba(19, 25, 23, 0.85);
+        --panel-hover: #1b2420;
+        --border-strong: #222c28;
+        --border-soft: #2a3531;
+        --ink: #eef2ef;
+        --ink-2: #d3dad5;
+        --ink-3: #a4aca7;
+        --ink-4: #7b847f;
+        --brand-text: #4ade9d;
+        --chip-bg: rgba(62, 207, 142, 0.12);
+        --chip-border: rgba(62, 207, 142, 0.3);
+        --danger-hover: rgba(239, 68, 68, 0.14);
+        --danger-ink: #f08a7a;
+        --danger-ink-2: #f4a094;
+        --warn-bg: rgba(234, 179, 8, 0.12);
+        --warn-border: rgba(234, 179, 8, 0.3);
+        --warn-hover: rgba(234, 179, 8, 0.2);
+        --warn-ink: #facc15;
     }
 
+    /* =================================================================
+       2. BASE
+       ================================================================= */
     *,
     *::before,
     *::after {
-        border-color: #e5e7eb;
+        border-color: var(--line);
         outline-color: transparent;
+    }
+
+    html {
+        @apply font-sans;
+        font-family: var(--font-sans);
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+        text-rendering: optimizeLegibility;
+        scrollbar-width: thin;
+        scrollbar-color: var(--scroll-thumb) var(--scroll-track);
     }
 
     body {
         @apply bg-background text-foreground;
     }
 
-    html {
-        @apply font-sans;
+    ::selection {
+        background: rgba(16, 185, 129, 0.25);
     }
 
-    /* scrollbar hide */
-    .scrollbar-hide::-webkit-scrollbar {
-        display: none;
+    :focus-visible {
+        outline: 2px solid var(--accent-brand);
+        outline-offset: 2px;
     }
 
-    .scrollbar-hide {
-        -ms-overflow-style: none;
-        scrollbar-width: none;
+    /* =================================================================
+       👇 THE ULTIMATE FIX (NO LOGIN/REGISTER EDIT NEEDED) 👇
+       ================================================================= */
+    
+    /* 1. FOR AUTH PAGES (Login/Register)
+       Hahanapin nito ang div na may background na #F7F4EF (ang kulay ng auth pages mo)
+       at pipilitin ang LAHAT ng nasa loob niya na maging LIGHT mode. */
+    div[class*="bg-[#F7F4EF]"],
+    div[style*="#F7F4EF"] {
+        color-scheme: light !important;
     }
 
-    /* Hide scrollbar */
+    /* Force Autofill to be white inside Auth Pages */
+    div[class*="bg-[#F7F4EF]"] input:-webkit-autofill,
+    div[class*="bg-[#F7F4EF]"] input:-webkit-autofill:hover,
+    div[class*="bg-[#F7F4EF]"] input:-webkit-autofill:focus,
+    div[class*="bg-[#F7F4EF]"] input:-webkit-autofill:active {
+        -webkit-text-fill-color: #1B2B27 !important; 
+        -webkit-box-shadow: 0 0 0px 1000px #ffffff inset !important;
+        transition: background-color 5000s ease-in-out 0s;
+    }
+
+    /* 2. FOR APP LAYOUTS (Cashier/Staff - Dark Mode support)
+       Kapag nasa loob ka ng .app-dark (StaffLayout), mag-a-apply ang dark mode autofill */
+    .dark .app-dark input:-webkit-autofill,
+    .dark .app-dark input:-webkit-autofill:hover,
+    .dark .app-dark input:-webkit-autofill:focus,
+    .dark .app-dark input:-webkit-autofill:active {
+        -webkit-text-fill-color: var(--ink) !important; 
+        -webkit-box-shadow: 0 0 0px 1000px var(--panel) inset !important;
+        transition: background-color 5000s ease-in-out 0s;
+    }
+
+    /* 3. Default inputs (Fallback) */
+    input:-webkit-autofill,
+    input:-webkit-autofill:hover,
+    input:-webkit-autofill:focus,
+    input:-webkit-autofill:active {
+        -webkit-text-fill-color: var(--ink) !important;
+        -webkit-box-shadow: 0 0 0px 1000px var(--panel) inset !important;
+        transition: background-color 5000s ease-in-out 0s;
+    }
+
+    /* =================================================================
+       3. SMOOTH THEME TRANSITION
+       ================================================================= */
+    html.theme-transition,
+    html.theme-transition *,
+    html.theme-transition *::before,
+    html.theme-transition *::after {
+        transition:
+            background-color var(--theme-fade) ease,
+            border-color var(--theme-fade) ease,
+            color var(--theme-fade) ease,
+            fill var(--theme-fade) ease,
+            stroke var(--theme-fade) ease,
+            box-shadow var(--theme-fade) ease,
+            opacity var(--theme-fade) ease !important;
+        transition-delay: 0s !important;
+    }
+
+    ::view-transition-old(root),
+    ::view-transition-new(root) {
+        animation: none;
+        mix-blend-mode: normal;
+    }
+
+    ::view-transition-old(root) {
+        z-index: 1;
+    }
+
+    ::view-transition-new(root) {
+        z-index: 2;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        html.theme-transition,
+        html.theme-transition *,
+        html.theme-transition *::before,
+        html.theme-transition *::after {
+            transition: none !important;
+        }
+        .scroll-progress {
+            display: none !important;
+        }
+    }
+
+    /* =================================================================
+       4. SCROLLBARS + SCROLL INDICATORS
+       ================================================================= */
+    .scrollbar-hide::-webkit-scrollbar,
     .no-scrollbar::-webkit-scrollbar {
         display: none;
     }
 
+    .scrollbar-hide,
     .no-scrollbar {
         -ms-overflow-style: none;
-        /* IE & Edge */
         scrollbar-width: none;
-        /* Firefox */
     }
 
-    /* HIDE TEXTAREA SCROLLBAR */
-
-    /* Chrome / Brave */
     .hide-textarea-scroll::-webkit-scrollbar {
         display: none !important;
         width: 0 !important;
     }
 
-    /* Firefox */
     .hide-textarea-scroll {
         scrollbar-width: none !important;
-    }
-
-    /* IE */
-    .hide-textarea-scroll {
         -ms-overflow-style: none !important;
     }
 
-    /* PROFESSIONAL SCROLLBAR */
+    .custom-scroll {
+        scrollbar-width: thin;
+        scrollbar-color: var(--scroll-thumb) var(--scroll-track);
+    }
+
+    .custom-scroll:hover {
+        scrollbar-color: var(--scroll-thumb-hover) var(--scroll-track);
+    }
+
     .custom-scroll::-webkit-scrollbar {
         width: 6px;
+        height: 6px;
     }
 
     .custom-scroll::-webkit-scrollbar-track {
-        background: transparent;
+        background: var(--scroll-track);
     }
 
     .custom-scroll::-webkit-scrollbar-thumb {
-        background: rgba(0, 0, 0, 0.2);
+        background: var(--scroll-thumb);
         border-radius: 999px;
-        transition: all 0.2s ease;
+        transition: background 0.2s ease;
     }
 
-    .custom-scroll:hover::-webkit-scrollbar-thumb {
-        background: rgba(0, 0, 0, 0.4);
+    .custom-scroll:hover::-webkit-scrollbar-thumb,
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+        background: var(--scroll-thumb-hover);
     }
 
+    .scrollbar-mint::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+    }
+
+    .scrollbar-mint::-webkit-scrollbar-button {
+        display: none;
+        width: 0;
+        height: 0;
+    }
+
+    .scrollbar-mint::-webkit-scrollbar-track {
+        background: transparent;
+    }
+
+    .scrollbar-mint::-webkit-scrollbar-thumb {
+        background: var(--scroll-thumb);
+        border-radius: 999px;
+        border: 2px solid transparent;
+        background-clip: content-box;
+        transition: background-color 0.2s ease;
+    }
+
+    .scrollbar-mint:hover::-webkit-scrollbar-thumb,
+    .scrollbar-mint::-webkit-scrollbar-thumb:hover {
+        background: var(--accent-brand);
+        background-clip: content-box;
+    }
+
+    @supports not selector(::-webkit-scrollbar) {
+        .scrollbar-mint {
+            scrollbar-width: thin;
+            scrollbar-color: var(--scroll-thumb) transparent;
+        }
+    }
+
+    .scroll-progress {
+        position: fixed;
+        top: 0;
+        left: 0;
+        z-index: 9998;
+        width: 100%;
+        height: 2px;
+        background: linear-gradient(90deg, #34d399, #10b981);
+        transform-origin: 0 50%;
+        transform: scaleX(0);
+        pointer-events: none;
+        display: none;
+    }
+
+    @supports (animation-timeline: scroll()) {
+        .scroll-progress {
+            display: block;
+            animation: scroll-progress linear both;
+            animation-timeline: scroll(root block);
+        }
+    }
+
+    @keyframes scroll-progress {
+        to {
+            transform: scaleX(1);
+        }
+    }
+
+    .scroll-shadow {
+        overflow-y: auto;
+        background:
+            linear-gradient(var(--surface) 30%, transparent) 0 0 / 100% 28px
+                no-repeat local,
+            linear-gradient(transparent, var(--surface) 70%) 0 100% / 100% 28px
+                no-repeat local,
+            radial-gradient(
+                    farthest-side at 50% 0,
+                    var(--scroll-shadow),
+                    transparent
+                )
+                0 0 / 100% 10px no-repeat scroll,
+            radial-gradient(
+                    farthest-side at 50% 100%,
+                    var(--scroll-shadow),
+                    transparent
+                )
+                0 100% / 100% 10px no-repeat scroll;
+        background-color: var(--surface);
+    }
+
+    /* =================================================================
+       5. COMPONENTS
+       ================================================================= */
     .dropdown {
-        @apply block w-full text-left px-4 py-2 text-sm hover:bg-gray-100 transition;
+        @apply block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 transition;
+        @apply dark:text-gray-200 dark:hover:bg-gray-800;
     }
 
-    /* REMOVE ALL HEADER SEPARATORS */
     .no-border-table .ant-table-thead > tr > th::before {
         display: none !important;
     }
 
-    /* REMOVE COLUMN DIVIDER LINES */
     .no-border-table .ant-table-thead > tr > th,
     .no-border-table .ant-table-tbody > tr > td {
         border-right: none !important;
-    }
-
-    /* REMOVE BOTTOM HEADER LINE */
-    .no-border-table .ant-table-thead > tr > th {
         border-bottom: none !important;
     }
 
-    /* REMOVE TABLE OUTER BORDER */
     .no-border-table .ant-table {
         border: none !important;
     }
 
-    /* REMOVE ROW BORDER (optional clean look) */
-    .no-border-table .ant-table-tbody > tr > td {
-        border-bottom: none !important;
-    }
-
-    /* ACTIVE TAB TEXT */
     .mint-tabs .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn {
-        color: #34d399 !important;
-        /* mint green */
+        color: var(--accent-brand-soft) !important;
         font-weight: 600;
     }
 
-    /* UNDERLINE (INK BAR) */
     .mint-tabs .ant-tabs-ink-bar {
-        background: #34d399 !important;
+        background: var(--accent-brand-soft) !important;
     }
 
-    /* HOVER EFFECT */
     .mint-tabs .ant-tabs-tab:hover {
-        color: #34d399 !important;
+        color: var(--accent-brand-soft) !important;
     }
 
-    /* Make date picker have hand cursor */
     .datepicker-hand-cursor .ant-picker-input input {
         cursor: pointer !important;
-        background-color: #fafafa;
+        background-color: var(--picker-bg);
     }
 
     .datepicker-hand-cursor .ant-picker-input input:hover {
-        background-color: #f5f5f5;
+        background-color: var(--picker-bg-hover);
     }
 
     .datepicker-hand-cursor .ant-picker-suffix {
         cursor: pointer;
     }
 
-    /* Also apply to the main picker container */
     .ant-picker {
         cursor: pointer;
     }
 
     .ant-picker:hover {
-        border-color: #10b981;
+        border-color: var(--accent-brand);
     }
 
+    .recharts-wrapper,
+    .recharts-surface,
     .recharts-wrapper:focus,
     .recharts-surface:focus,
     .recharts-layer:focus {
         outline: none !important;
     }
 
-    .recharts-wrapper,
-    .recharts-surface {
-        outline: none !important;
+    .dark .recharts-cartesian-grid line {
+        stroke: rgba(255, 255, 255, 0.08);
     }
 
-    /* Mint green input border */
+    .dark .recharts-text,
+    .dark .recharts-cartesian-axis-tick-value {
+        fill: oklch(0.708 0 0);
+    }
+
     .mint-search-input {
-        border-color: #6ee7b7 !important;
+        border-color: var(--search-border) !important;
         border-radius: 12px !important;
     }
 
     .mint-search-input:hover {
-        border-color: #34d399 !important;
+        border-color: var(--accent-brand-soft) !important;
     }
 
     .mint-search-input:focus-within,
     .mint-search-input.ant-input-affix-wrapper-focused {
-        border-color: #34d399 !important;
-        box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.15) !important;
+        border-color: var(--accent-brand-soft) !important;
+        box-shadow: 0 0 0 3px var(--accent-brand-ring) !important;
     }
-
-    /* =====================================
-   PREMIUM ANTD TABLE
-===================================== */
 
     .premium-table .ant-table {
-        background: #fff;
-        border: 1px solid #e5e7eb;
+        background: var(--surface);
+        color: var(--foreground);
+        border: 1px solid var(--line);
         border-radius: 16px;
         overflow: hidden;
-        box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05);
+        box-shadow: var(--card-shadow);
     }
 
-    /* Header */
     .premium-table .ant-table-thead > tr > th {
-        background: linear-gradient(180deg, #f8fafc, #f1f5f9) !important;
-        color: #0f172a !important;
+        background: linear-gradient(
+            180deg,
+            var(--table-head-from),
+            var(--table-head-to)
+        ) !important;
+        color: var(--table-head-text) !important;
         font-size: 13px;
         font-weight: 600;
         padding: 16px;
-        border-bottom: 1px solid #e5e7eb !important;
+        border-bottom: 1px solid var(--line) !important;
     }
 
-    /* Remove AntD separator */
     .premium-table .ant-table-thead > tr > th::before {
         display: none !important;
     }
 
-    /* Rounded Header */
     .premium-table .ant-table-thead > tr > th:first-child {
         border-top-left-radius: 16px;
     }
@@ -387,38 +582,39 @@
         border-top-right-radius: 16px;
     }
 
-    /* Body */
     .premium-table .ant-table-tbody > tr > td {
         padding: 14px 16px;
-        border-bottom: 1px solid #f1f5f9;
-        transition: all 0.2s;
+        border-bottom: 1px solid var(--line-soft);
+        transition:
+            background-color 0.2s ease,
+            color 0.2s ease;
     }
 
-    /* Hover */
     .premium-table .ant-table-tbody > tr:hover > td {
-        background: #f8fffc !important;
+        background: var(--row-hover) !important;
     }
 
-    /* Selected Row */
     .premium-table .ant-table-tbody > tr.ant-table-row-selected > td {
-        background: #ecfdf5 !important;
+        background: var(--row-selected) !important;
     }
 
-    /* Last Row */
     .premium-table .ant-table-tbody > tr:last-child td {
         border-bottom: none;
     }
 
-    /* ===========================
-   NPROGRESS - MINT GREEN
-=========================== */
+    .dark .premium-table .ant-empty-description,
+    .dark .premium-table .ant-pagination-item a,
+    .dark .premium-table .ant-pagination-prev button,
+    .dark .premium-table .ant-pagination-next button {
+        color: oklch(0.708 0 0);
+    }
 
     #nprogress {
         pointer-events: none;
     }
 
     #nprogress .bar {
-        background: #10b981;
+        background: var(--accent-brand);
         position: fixed;
         z-index: 9999;
         top: 0;
@@ -434,8 +630,8 @@
         width: 120px;
         height: 100%;
         box-shadow:
-            0 0 10px #10b981,
-            0 0 5px #10b981;
+            0 0 10px var(--accent-brand),
+            0 0 5px var(--accent-brand);
         opacity: 1;
         transform: rotate(3deg) translate(0, -4px);
     }
@@ -443,4 +639,34 @@
     #nprogress .spinner {
         display: none;
     }
+}
+
+/* =====================================================================
+   6. MINT UTILITIES
+   ===================================================================== */
+@layer utilities {
+    .bg-mint-50 { background-color: var(--mint-50); }
+    .bg-mint-100 { background-color: var(--mint-100); }
+    .bg-mint-200 { background-color: var(--mint-200); }
+    .bg-mint-300 { background-color: var(--mint-300); }
+    .bg-mint-400 { background-color: var(--mint-400); }
+    .bg-mint-500 { background-color: var(--mint-500); }
+    .bg-mint-600 { background-color: var(--mint-600); }
+    .bg-mint-700 { background-color: var(--mint-700); }
+    .bg-mint-800 { background-color: var(--mint-800); }
+    .bg-mint-900 { background-color: var(--mint-900); }
+
+    .text-mint-50 { color: var(--mint-50); }
+    .text-mint-100 { color: var(--mint-100); }
+    .text-mint-200 { color: var(--mint-200); }
+    .text-mint-300 { color: var(--mint-300); }
+    .text-mint-400 { color: var(--mint-400); }
+    .text-mint-500 { color: var(--mint-500); }
+    .text-mint-600 { color: var(--mint-600); }
+    .text-mint-700 { color: var(--mint-700); }
+    .text-mint-800 { color: var(--mint-800); }
+    .text-mint-900 { color: var(--mint-900); }
+
+    .border-mint-200 { border-color: var(--mint-200); }
+    .border-mint-300 { border-color: var(--mint-300); }
 }

@@ -8,6 +8,7 @@ use App\Models\BookedRoom;
 use App\Models\BookingPayment;
 use App\Models\Notification;
 use App\Models\Room;
+use App\Models\RoomIncident;
 use App\Models\User;
 use App\Services\MailService;
 use Illuminate\Http\Request;
@@ -312,6 +313,78 @@ class BookedRoomController extends Controller
         ], 201);
     }
 
+    // Nagbabalik ng error message, o null kung puwede nang mag-check-in
+    private function checkInBlocker(BookedRoom $bookedRoom): ?string
+    {
+        $booking = $bookedRoom->booking;
+
+        // Walk-in na may pending QR Ph
+        $hasPendingQr = $booking
+            && $booking->booking_type === 'walk_in'
+            && $booking->payments()
+            ->where('payment_method', 'qrph')
+            ->where('payment_status', 'pending')
+            ->exists();
+
+        if ($hasPendingQr) {
+            return 'QR Ph payment is still pending. Wait for confirmation or switch to cash.';
+        }
+
+        // May unsettled damage pa ang guest
+        $hasUnsettledDamage = $booking && RoomIncident::where('report_type', 'damaged')
+            ->whereNull('settled_at')
+            ->whereHas('booking', function ($q) use ($booking) {
+                if ($booking->walk_in_guest_id) {
+                    $q->where('walk_in_guest_id', $booking->walk_in_guest_id);
+                } elseif ($booking->user_id) {
+                    $q->where('user_id', $booking->user_id);
+                } else {
+                    $q->whereRaw('1 = 0');
+                }
+            })
+            ->exists();
+
+        if ($hasUnsettledDamage) {
+            return 'This guest has an unsettled damage fee. Please settle it first before checking in.';
+        }
+
+        $roomNo = $bookedRoom->room->room_number ?? $bookedRoom->room_id;
+
+        $alreadyOccupied = BookedRoom::where('room_id', $bookedRoom->room_id)
+            ->where('id', '!=', $bookedRoom->id)
+            ->whereNull('archived_at')
+            ->whereNull('deleted_at')
+            ->where('status', 'checked_in')
+            ->exists();
+
+        if ($alreadyOccupied) {
+            return 'Room ' . $roomNo . ' already has a guest checked in. Please check out the current guest first.';
+        }
+
+        $roomStatus = $bookedRoom->room?->status;
+
+        if (in_array($roomStatus, [Room::STATUS_PREPARING, 'ongoing'], true)) {
+            $label = $roomStatus === 'ongoing' ? 'being cleaned' : 'queued for cleaning';
+
+            return 'Room ' . $roomNo . ' is still ' . $label . '. Please wait until housekeeping finishes before checking in.';
+        }
+
+        return null;
+    }
+
+    // GET /booked-rooms/{id}/check-in-precheck
+    // Tinatawag ng frontend BAGO magbukas ng payment modal
+    public function checkInPrecheck($id)
+    {
+        $bookedRoom = BookedRoom::with(['room', 'booking'])->findOrFail($id);
+
+        if ($msg = $this->checkInBlocker($bookedRoom)) {
+            return response()->json(['ok' => false, 'message' => $msg], 422);
+        }
+
+        return response()->json(['ok' => true]);
+    }
+
     // Before the cutoff time -> regular room rate (base_price).
     // At/after the cutoff but before standard check-in -> flat early_checkin_fee.
     private function earlyCheckinFee($roomType, Carbon $at): float
@@ -514,48 +587,9 @@ class BookedRoomController extends Controller
                         break;
 
                     case 'checked_in':
-                        // Walk-in na may pending QR Ph: bawal i-check-in hangga't walang webhook
-                        $hasPendingQr = $bookedRoom->booking
-                            && $bookedRoom->booking->booking_type === 'walk_in'
-                            && $bookedRoom->booking->payments()
-                            ->where('payment_method', 'qrph')
-                            ->where('payment_status', 'pending')
-                            ->exists();
-
-                        if ($hasPendingQr) {
-                            $earlyResponse = response()->json([
-                                'message' => 'QR Ph payment is still pending. Wait for confirmation or switch to cash.'
-                            ], 409);
-                            return $bookedRoom;
-                        }
-
-                        $alreadyOccupied = BookedRoom::where('room_id', $bookedRoom->room_id)
-                            ->where('id', '!=', $bookedRoom->id)
-                            ->whereNull('archived_at')
-                            ->whereNull('deleted_at')
-                            ->where('status', 'checked_in')
-                            ->exists();
-
-                        if ($alreadyOccupied) {
-                            $earlyResponse = response()->json([
-                                'message' => 'Room ' .
-                                    ($bookedRoom->room->room_number ?? $bookedRoom->room_id) .
-                                    ' already has a guest checked in. Please check out the current guest first.'
-                            ], 409);
-                            return $bookedRoom;
-                        }
-
-                        // Block check-in while housekeeping still has the room
-                        $roomStatus = $bookedRoom->room?->status;
-
-                        if (in_array($roomStatus, [Room::STATUS_PREPARING, 'ongoing'], true)) {
-                            $label = $roomStatus === 'ongoing' ? 'being cleaned' : 'queued for cleaning';
-
-                            $earlyResponse = response()->json([
-                                'message' => 'Room ' .
-                                    ($bookedRoom->room->room_number ?? $bookedRoom->room_id) .
-                                    ' is still ' . $label . '. Please wait until housekeeping finishes before checking in.'
-                            ], 409);
+                        // Parehong checks sa precheck endpoint (checkInBlocker)
+                        if ($msg = $this->checkInBlocker($bookedRoom)) {
+                            $earlyResponse = response()->json(['message' => $msg], 409);
                             return $bookedRoom;
                         }
 
@@ -692,18 +726,39 @@ class BookedRoomController extends Controller
 
                         $isPastExpected = $expectedCheckout && now()->gt($expectedCheckout);
 
-                        $isPastGrace = $expectedCheckout && now()->gt(
-                            $expectedCheckout->copy()->addMinutes(self::LATE_CHECKOUT_GRACE_MINUTES)
-                        );
+                        // Ilang segundo na lampas sa expected checkout
+                        $secondsLate = $expectedCheckout
+                            ? max(0, now()->timestamp - $expectedCheckout->timestamp)
+                            : 0;
+
+                        // Hindi pa sisingil hangga't hindi umaabot ng grace (1 hour)
+                        $isPastGrace = $secondsLate >= self::LATE_CHECKOUT_GRACE_MINUTES * 60;
 
                         if ($isPastGrace) {
-                            // Lampas na ng 1 hour -> may fee
-                            $fee = (float) ($roomType?->late_checkout_fee ?? 0);
+                            // Buong oras lang ang binibilang: 1h59m = 1 hr, 2h00m = 2 hrs
+                            $hoursLate = max(1, intdiv($secondsLate, 3600));
+
+                            $ratePerHour = (float) ($roomType?->late_checkout_fee ?? 0);
+                            $fee = $ratePerHour * $hoursLate;
 
                             $bookedRoom->is_late_checkout = true;
-                            $bookedRoom->late_checkout_fee = $fee;
+                            $bookedRoom->late_checkout_fee = $fee; // total na (rate × hours)
                             $bookedRoom->checkout_status = 'overdue';
                             $bookedRoom->subtotal += $fee;
+
+                            $lateNote = 'Late checkout: ' . $hoursLate . ' hr(s) × ₱' .
+                                number_format($ratePerHour, 2) . ' = ₱' . number_format($fee, 2);
+
+                            \App\Models\BookingHistory::create([
+                                'booking_id'  => $bookedRoom->booking_id,
+                                'old_status'  => 'checked_in',
+                                'new_status'  => 'checked_out',
+                                'change_note' => 'Room ' .
+                                    ($bookedRoom->room->room_number ?? $bookedRoom->room_id) .
+                                    ' — ' . $lateNote,
+                                'changed_by'  => Auth::id(),
+                                'changed_at'  => now(),
+                            ]);
                         } elseif ($isPastExpected) {
                             // Lampas sa expected pero wala pang 1 hour -> walang fee
                             $bookedRoom->is_late_checkout = false;

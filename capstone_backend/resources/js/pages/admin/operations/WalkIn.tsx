@@ -202,6 +202,7 @@ interface QrSession {
     bookingId: number;
     paymentId?: number | null;
     testUrl?: string | null;
+    incidentId?: number | null;
 }
 
 type QrStatus = "loading" | "waiting" | "succeeded" | "expired" | "error";
@@ -1717,6 +1718,8 @@ function WalkInContent() {
     );
     const [searchResults, setSearchResults] = useState<WalkInGuest[]>([]);
     const [guestIncidents, setGuestIncidents] = useState<GuestIncident[]>([]);
+    const [incidentsReload, setIncidentsReload] = useState(0);
+    const [settlingId, setSettlingId] = useState<number | null>(null);
 
     useEffect(() => {
         if (!selectedGuest) {
@@ -1737,7 +1740,7 @@ function WalkInContent() {
         return () => {
             cancelled = true;
         };
-    }, [selectedGuest?.id]);
+    }, [selectedGuest?.id, incidentsReload]);
     const [searchingGuests, setSearchingGuests] = useState(false);
     const [showGuestModal, setShowGuestModal] = useState(false);
     const [newGuestForm, setNewGuestForm] = useState({
@@ -2156,6 +2159,31 @@ function WalkInContent() {
         stopPolling();
         pollTimerRef.current = window.setInterval(async () => {
             if (qrStatusRef.current !== "waiting") return;
+
+            if (session.incidentId) {
+                try {
+                    const r = await api.get(
+                        `/incidents/${session.incidentId}/payment-status`,
+                    );
+                    if (r.data?.paid === true) {
+                        stopPolling();
+                        stopCountdown();
+                        setQrStatus("succeeded");
+                        message.success("Damage fee paid via QR Ph");
+                        setTimeout(() => {
+                            setQrModalOpen(false);
+                            setQrStatus("loading");
+                            setQrInFlight(false);
+                            setQrSession(null);
+                            qrSessionRef.current = null;
+                            setIncidentsReload((n) => n + 1);
+                        }, 800);
+                    }
+                } catch (err) {
+                    console.warn("Incident QR poll failed", err);
+                }
+                return;
+            }
             try {
                 // Database lang ang tinatanong. Ang PayMongo webhook lang ang nagmamarka ng paid.
                 const res = await api.get(
@@ -2231,16 +2259,22 @@ function WalkInContent() {
         bookingId: number,
         amount: number,
         paymentId?: number | null,
+        incidentId?: number | null,
     ) => {
         setQrStatus("loading");
         setQrErrorMessage("");
         setQrAmount(amount);
         try {
-            const res = await api.post("/paymongo/qr/create", {
-                booking_id: bookingId,
-                amount,
-                payment_id: paymentId ?? undefined,
-            });
+            const res = await api.post(
+                incidentId
+                    ? `/incidents/${incidentId}/pay-qr`
+                    : "/paymongo/qr/create",
+                {
+                    booking_id: bookingId,
+                    amount,
+                    payment_id: paymentId ?? undefined,
+                },
+            );
             const session: QrSession = {
                 paymentIntentId: res.data.payment_intent_id,
                 clientKey: res.data.client_key,
@@ -2249,6 +2283,7 @@ function WalkInContent() {
                 bookingId,
                 paymentId: paymentId ?? null,
                 testUrl: res.data.test_url ?? null,
+                incidentId: incidentId ?? null,
             };
             qrSessionRef.current = session;
             setQrSession(session);
@@ -2274,6 +2309,17 @@ function WalkInContent() {
             onOk: async () => {
                 stopPolling();
                 stopCountdown();
+
+                // Damage-fee QR: walang booking payment na ica-cancel
+                if (qrSessionRef.current?.incidentId) {
+                    setQrModalOpen(false);
+                    setQrStatus("loading");
+                    setQrInFlight(false);
+                    setQrSession(null);
+                    qrSessionRef.current = null;
+                    message.info("QR cancelled. You can pay in cash instead.");
+                    return;
+                }
 
                 const paymentId =
                     qrSessionRef.current?.paymentId ?? pendingQrPaymentId;
@@ -2332,7 +2378,12 @@ function WalkInContent() {
         if (!current) return;
         stopPolling();
         stopCountdown();
-        await generateQr(current.bookingId, qrAmount, current.paymentId);
+        await generateQr(
+            current.bookingId,
+            qrAmount,
+            current.paymentId,
+            current.incidentId,
+        );
     };
 
     // ---------- Submit ----------
@@ -2577,6 +2628,43 @@ function WalkInContent() {
         }
     };
 
+    const settleIncident = (inc: GuestIncident) => {
+        modal.confirm({
+            title: "Receive cash payment?",
+            content: `Confirm lang kung natanggap mo na ang ${formatPeso(Number(inc.damage_cost) || 0)} in cash mula sa guest.`,
+            okText: "Yes, cash received",
+            cancelText: "Cancel",
+            onOk: async () => {
+                try {
+                    setSettlingId(inc.id);
+                    await api.put(`/incidents/${inc.id}/settle`);
+                    message.success("Damage marked as settled.");
+                    setIncidentsReload((n) => n + 1);
+                } catch (err: any) {
+                    message.error(
+                        err?.response?.data?.message ||
+                            "Failed to mark as settled.",
+                    );
+                } finally {
+                    setSettlingId(null);
+                }
+            },
+        });
+    };
+
+    const payIncidentQr = async (inc: GuestIncident) => {
+        const amount = Number(inc.damage_cost) || 0;
+        if (amount <= 0) {
+            message.warning("Set the damage cost first.");
+            return;
+        }
+        if (qrInFlight) return;
+        setQrInFlight(true);
+        setQrModalOpen(true);
+        setQrAmount(amount);
+        await generateQr(0, amount, null, inc.id);
+    };
+
     const formatDate = (date: string) => dayjs(date).format("MMM DD");
 
     const roomsByType = rooms.reduce(
@@ -2596,6 +2684,8 @@ function WalkInContent() {
         0,
     );
 
+    const hasUnsettledDamage = guestIncidents.length > 0;
+
     const splitLegsTotal =
         (Number(splitCashAmount) || 0) + (Number(splitQrphAmount) || 0);
     // After a cancelled QR, only the unpaid leftover can be split.
@@ -2609,6 +2699,7 @@ function WalkInContent() {
 
     const completeDisabled =
         viewOnly ||
+        hasUnsettledDamage ||
         selectedRoomsDetails.length === 0 ||
         !selectedGuest ||
         qrInFlight ||
@@ -2944,11 +3035,102 @@ function WalkInContent() {
                                                 </div>
                                             ))}
                                         </div>
+
+                                        <div
+                                            style={{
+                                                marginTop: 10,
+                                                fontSize: 12,
+                                                fontWeight: 600,
+                                                color: T.warn,
+                                            }}
+                                        >
+                                            Hindi makakapili ng room ang guest
+                                            hangga't hindi nababayaran ang
+                                            damage.
+                                            <div
+                                                style={{
+                                                    marginTop: 10,
+                                                    display: "flex",
+                                                    gap: 8,
+                                                    flexWrap: "wrap",
+                                                }}
+                                            >
+                                                {guestIncidents.map((inc) => (
+                                                    <Button
+                                                        key={inc.id}
+                                                        size="small"
+                                                        type="primary"
+                                                        loading={
+                                                            settlingId ===
+                                                            inc.id
+                                                        }
+                                                        onClick={() =>
+                                                            settleIncident(inc)
+                                                        }
+                                                        style={{
+                                                            background:
+                                                                T.primary,
+                                                            borderColor:
+                                                                T.primary,
+                                                            fontSize: 12,
+                                                            fontWeight: 600,
+                                                            borderRadius: 8,
+                                                        }}
+                                                    >
+                                                        Pay Room{" "}
+                                                        {inc.room
+                                                            ?.room_number ??
+                                                            ""}{" "}
+                                                        in cash
+                                                    </Button>
+                                                ))}
+                                                {guestIncidents
+                                                    .filter(
+                                                        (i) =>
+                                                            Number(
+                                                                i.damage_cost,
+                                                            ) > 0,
+                                                    )
+                                                    .map((inc) => (
+                                                        <Button
+                                                            key={`qr-${inc.id}`}
+                                                            size="small"
+                                                            icon={
+                                                                <QrCode
+                                                                    size={12}
+                                                                />
+                                                            }
+                                                            onClick={() =>
+                                                                payIncidentQr(
+                                                                    inc,
+                                                                )
+                                                            }
+                                                            disabled={
+                                                                qrInFlight
+                                                            }
+                                                            style={{
+                                                                fontSize: 12,
+                                                                fontWeight: 600,
+                                                                borderRadius: 8,
+                                                                borderColor:
+                                                                    T.primary,
+                                                                color: T.primary,
+                                                            }}
+                                                        >
+                                                            Pay Room{" "}
+                                                            {inc.room
+                                                                ?.room_number ??
+                                                                ""}{" "}
+                                                            via QR Ph
+                                                        </Button>
+                                                    ))}
+                                            </div>
+                                        </div>
                                     </div>
                                 )}
 
                                 {/* ── Add Room ── */}
-                                {selectedGuest && (
+                                {selectedGuest && !hasUnsettledDamage && (
                                     <div
                                         style={{
                                             background: T.white,
@@ -4082,6 +4264,25 @@ function WalkInContent() {
                                                         ? `Collect ${formatPeso(pendingAmount)} in cash`
                                                         : "Complete check-in"}
                                             </Button>
+
+                                            {selectedGuest &&
+                                                hasUnsettledDamage && (
+                                                    <div
+                                                        style={{
+                                                            marginTop: 10,
+                                                            textAlign: "center",
+                                                            fontSize: 11,
+                                                            color: T.danger,
+                                                            fontWeight: 600,
+                                                        }}
+                                                    >
+                                                        Settle the guest's
+                                                        damage fee first
+                                                        {unpaidDamageTotal >
+                                                            0 &&
+                                                            ` (${formatPeso(unpaidDamageTotal)})`}
+                                                    </div>
+                                                )}
 
                                             {!selectedGuest && (
                                                 <div

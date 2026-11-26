@@ -19,14 +19,26 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
     (response) => response,
     (error) => {
-        if (error.response?.status === 401) {
-            console.log("🚨 Unauthorized → Logging out");
+        const requestUrl = String(error.config?.url ?? "");
+
+        const isLoginRequest =
+            requestUrl.includes("/auth/login");
+
+        if (
+            error.response?.status === 401 &&
+            !isLoginRequest
+        ) {
+            console.log("🔒 Unauthorized → Logging out");
+
             localStorage.removeItem("token");
             localStorage.removeItem("user");
+            localStorage.removeItem("role");
+
             window.location.replace("/login");
         }
+
         return Promise.reject(error);
-    }
+    },
 );
 
 export default api;
