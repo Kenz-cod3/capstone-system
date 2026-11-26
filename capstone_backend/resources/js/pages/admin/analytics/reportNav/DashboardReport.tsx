@@ -1,11 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-    UserCheck,
-    UserX,
-    Calendar,
-    CreditCard,
     AlertTriangle,
+    Banknote,
+    BedDouble,
+    Calendar,
+    ChevronLeft,
+    ChevronRight,
+    CreditCard,
+    Hotel,
+    Percent,
+    Receipt,
+    UserCheck,
+    Users,
+    UserX,
 } from "lucide-react";
+
 import { Skeleton } from "@/components/ui/skeleton";
 import {
     DEFAULT_SETTINGS,
@@ -17,7 +26,6 @@ import {
     fetchJson,
     DocumentSheet,
     DocumentTable,
-    ScreenHeader,
     type ReportProps,
     type DashboardStats,
     type FinancialTrendPoint,
@@ -25,13 +33,60 @@ import {
     type DocColumn,
 } from "../Reports";
 
-interface QuickStats {
-    check_ins_today: number;
-    check_outs_today: number;
-    pending_bookings: number;
-    rooms_available: number;
+// ─── SHARED STYLE CONSTANTS (Same as CashManagement / Maintenance) ──────────────
+const thCls =
+    "whitespace-nowrap px-2 py-2.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500";
+const tdCls = "px-2 py-2.5";
+
+const TONE_CLS = {
+    emerald: "bg-emerald-100 text-emerald-700",
+    blue: "bg-blue-100 text-blue-700",
+    amber: "bg-amber-100 text-amber-700",
+    slate: "bg-slate-100 text-slate-700",
+    red: "bg-red-100 text-red-700",
+    orange: "bg-orange-100 text-orange-700",
+    indigo: "bg-indigo-100 text-indigo-700",
+} as const;
+
+// ─── SMALL UI PIECES ────────────────────────────────────────────────────────────
+function StatCard({
+    icon,
+    tone,
+    label,
+    value,
+    sub,
+    className = "",
+}: {
+    icon: React.ReactNode;
+    tone: keyof typeof TONE_CLS;
+    label: string;
+    value: string | number;
+    sub: string;
+    className?: string;
+}) {
+    return (
+        <div
+            className={`flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm ${className}`}
+        >
+            <div
+                className={`flex size-10 shrink-0 items-center justify-center rounded-xl ${TONE_CLS[tone]}`}
+            >
+                {icon}
+            </div>
+            <div className="min-w-0">
+                <p className="truncate text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                    {label}
+                </p>
+                <p className="truncate text-lg font-bold tabular-nums text-slate-900">
+                    {value}
+                </p>
+                <p className="truncate text-[11px] text-slate-500">{sub}</p>
+            </div>
+        </div>
+    );
 }
 
+// ─── MAIN COMPONENT ─────────────────────────────────────────────────────────────
 export default function DashboardReport({
     start,
     end,
@@ -48,13 +103,17 @@ export default function DashboardReport({
     const [trend, setTrend] = useState<FinancialTrendPoint[]>([]);
     const [recentBookings, setRecentBookings] = useState<any[]>([]);
     const [occupancy, setOccupancy] = useState(0);
-    const [quickStats, setQuickStats] = useState<QuickStats | null>(null);
+    const [quickStats, setQuickStats] = useState<{
+        check_ins_today: number;
+        check_outs_today: number;
+        pending_bookings: number;
+        rooms_available: number;
+    } | null>(null);
 
     useEffect(() => {
         let cancelled = false;
         setLoading(true);
-        const params =
-            start && end ? `?start_date=${start}&end_date=${end}` : "";
+        const params = start && end ? `?start_date=${start}&end_date=${end}` : "";
         fetchJson<DashboardIndexResponse>(`/reports/dashboard${params}`)
             .then((data) => {
                 if (cancelled) return;
@@ -70,6 +129,9 @@ export default function DashboardReport({
             cancelled = true;
         };
     }, [start, end]);
+
+    // ─── DERIVED VALUES ──────────────────────────────────────────────────────────
+    const initialLoading = loading && trend.length === 0;
 
     const filteredTrend = useMemo(() => {
         if (!searchQuery) return trend;
@@ -91,8 +153,6 @@ export default function DashboardReport({
         }
     }, [isPrintPreview, totalPages, onPagesCountChange]);
 
-    if (loading) return <Skeleton className="h-64 w-full" />;
-
     const occupancyRate = Math.min(occupancy, 100);
 
     const trendRevenue = filteredTrend.reduce((s, r) => s + r.revenue, 0);
@@ -108,44 +168,49 @@ export default function DashboardReport({
 
     const dateRangeText =
         start && end ? `${dateFmt(start)} – ${dateFmt(end)}` : "All dates";
-    const subtitle = `${dateRangeText} · Generated ${new Date().toLocaleString("en-PH")}`;
+    const periodLower =
+        dateRangeText.toLowerCase() === "all dates" ? "all dates" : dateRangeText;
 
+    const summary =
+        `As of ${periodLower}, ` +
+        `the property has ${stats?.guests ?? 0} registered guest${(stats?.guests ?? 0) === 1 ? "" : "s"} and ` +
+        `${stats?.rooms ?? 0} room${(stats?.rooms ?? 0) === 1 ? "" : "s"} with an occupancy rate of ` +
+        `${occupancyRate.toFixed(1)}%. Total revenue is ₱${currencyPlain(totalRevenue)} against expenses of ` +
+        `₱${currencyPlain(totalExpenses)}, resulting in a net profit of ₱${currencyPlain(totalProfit)}. ` +
+        `Today there are ${checkInsToday} check-in${checkInsToday === 1 ? "" : "s"} and ` +
+        `${checkOutsToday} check-out${checkOutsToday === 1 ? "" : "s"} recorded, ` +
+        `${pendingBookings} pending booking${pendingBookings === 1 ? "" : "s"}, and ${roomsAvailable} room${roomsAvailable === 1 ? "" : "s"} available.`;
+
+    // ─── PRINT COLUMNS ───────────────────────────────────────────────────────────
+    const columns: DocColumn<FinancialTrendPoint>[] = [
+        { key: "no", label: "No.", weight: 1, render: (_r, i) => i + 1 },
+        { key: "date", label: "Period", weight: 4, render: (r) => r.name },
+        {
+            key: "revenue",
+            label: "Revenue",
+            weight: 3,
+            align: "right",
+            render: (r) => `₱${currencyPlain(r.revenue)}`,
+        },
+        {
+            key: "expenses",
+            label: "Expenses",
+            weight: 3,
+            align: "right",
+            render: (r) => `₱${currencyPlain(r.expenses)}`,
+        },
+        {
+            key: "profit",
+            label: "Profit",
+            weight: 3,
+            align: "right",
+            render: (r) => `₱${currencyPlain(r.profit)}`,
+        },
+    ];
+
+    // ─── PRINT PREVIEW ───────────────────────────────────────────────────────────
     if (isPrintPreview) {
-        const summary =
-            `As of ${dateRangeText.toLowerCase() === "all dates" ? "all dates" : dateRangeText}, ` +
-            `the property has ${stats?.guests ?? 0} registered guest${(stats?.guests ?? 0) === 1 ? "" : "s"} and ` +
-            `${stats?.rooms ?? 0} room${(stats?.rooms ?? 0) === 1 ? "" : "s"} with an occupancy rate of ` +
-            `${occupancyRate.toFixed(1)}%. Total revenue is ₱${currencyPlain(totalRevenue)} against expenses of ` +
-            `₱${currencyPlain(totalExpenses)}, resulting in a net profit of ₱${currencyPlain(totalProfit)}. ` +
-            `Today there are ${checkInsToday} check-in${checkInsToday === 1 ? "" : "s"} and ` +
-            `${checkOutsToday} check-out${checkOutsToday === 1 ? "" : "s"} recorded, ` +
-            `${pendingBookings} pending booking${pendingBookings === 1 ? "" : "s"}, and ${roomsAvailable} room${roomsAvailable === 1 ? "" : "s"} available.`;
-
-        const columns: DocColumn<FinancialTrendPoint>[] = [
-            { key: "no", label: "No.", weight: 1, render: (_r, i) => i + 1 },
-            { key: "date", label: "Period", weight: 4, render: (r) => r.name },
-            {
-                key: "revenue",
-                label: "Revenue",
-                weight: 3,
-                align: "right",
-                render: (r) => `₱${currencyPlain(r.revenue)}`,
-            },
-            {
-                key: "expenses",
-                label: "Expenses",
-                weight: 3,
-                align: "right",
-                render: (r) => `₱${currencyPlain(r.expenses)}`,
-            },
-            {
-                key: "profit",
-                label: "Profit",
-                weight: 3,
-                align: "right",
-                render: (r) => `₱${currencyPlain(r.profit)}`,
-            },
-        ];
+        if (initialLoading) return <Skeleton className="h-64 w-full" />;
 
         let startIdx = 0;
         return (
@@ -164,9 +229,7 @@ export default function DashboardReport({
                             <DocumentSheet
                                 reportTitle="Dashboard Report"
                                 periodText={dateRangeText}
-                                generatedText={new Date().toLocaleString(
-                                    "en-PH",
-                                )}
+                                generatedText={new Date().toLocaleString("en-PH")}
                                 pageNumber={idx + 1}
                                 totalPages={totalPages}
                                 isLastPage={isLast}
@@ -192,112 +255,125 @@ export default function DashboardReport({
         );
     }
 
-    /* ── On-screen ── */
+    // ─── SCREEN VIEW ─────────────────────────────────────────────────────────────
     return (
-        <div className="space-y-4 print:space-y-2">
-            <ScreenHeader title="Dashboard Report" subtitle={subtitle} />
-
-            <div className="grid gap-4 grid-cols-2 lg:grid-cols-4 print:grid-cols-4 print:gap-2">
-                <div className="bg-white border border-gray-200 rounded-lg p-5 shadow-sm print:shadow-none print:border print:border-gray-300 print:bg-white print:p-2 min-w-0">
-                    <div className="text-[12px] text-gray-500 font-medium print:text-[9px] truncate">
-                        Total Guests
-                    </div>
-                    <div className="text-3xl font-semibold text-gray-800 mt-2 print:text-[16px] print:mt-1 tabular-nums">
-                        {stats?.guests ?? 0}
-                    </div>
-                </div>
-                <div className="bg-white border border-gray-200 rounded-lg p-5 shadow-sm print:shadow-none print:border print:border-gray-300 print:bg-white print:p-2 min-w-0">
-                    <div className="text-[12px] text-gray-500 font-medium print:text-[9px] truncate">
-                        Total Rooms
-                    </div>
-                    <div className="text-3xl font-semibold text-gray-800 mt-2 print:text-[16px] print:mt-1 tabular-nums">
-                        {stats?.rooms ?? 0}
-                    </div>
-                </div>
-                <div className="bg-white border border-gray-200 rounded-lg p-5 shadow-sm print:shadow-none print:border print:border-gray-300 print:bg-white print:p-2 min-w-0">
-                    <div className="text-[12px] text-gray-500 font-medium print:text-[9px] truncate">
-                        Occupancy Rate
-                    </div>
-                    <div className="text-3xl font-semibold text-gray-800 mt-2 print:text-[16px] print:mt-1 tabular-nums">
-                        {occupancyRate.toFixed(1)}%
-                    </div>
-                </div>
-                <div className="bg-white border border-gray-200 rounded-lg p-5 shadow-sm print:shadow-none print:border print:border-gray-300 print:bg-white print:p-2 min-w-0">
-                    <div className="text-[12px] text-gray-500 font-medium print:text-[9px] truncate">
-                        Total Revenue
-                    </div>
-                    <div className="text-3xl font-semibold text-gray-800 mt-2 print:text-[16px] print:mt-1 tabular-nums">
-                        {currencyCompact(stats?.revenue)}
-                    </div>
-                </div>
+        <div className="w-full space-y-5 pt-2">
+            {/* ─── TITLE BAR ───────────────────────────────────────────────── */}
+            <div className="px-1">
+                <h1 className="text-xl font-bold text-slate-900 mb-1">
+                    Dashboard Report
+                </h1>
+                <p className="text-xs text-slate-500">
+                    {dateRangeText} · Generated {new Date().toLocaleString("en-PH")}
+                </p>
             </div>
-            <div className="grid gap-3 md:grid-cols-2 print:grid-cols-2 print:gap-2">
-                <div className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm print:shadow-none print:border print:border-gray-300 print:bg-white print:p-2 print:page-break-inside-avoid">
-                    <h3 className="text-[14px] font-semibold text-gray-800 mb-3 print:text-[11px] print:mb-1">
+
+            {/* ─── SUMMARY CARDS ───────────────────────────────────────────── */}
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                {initialLoading
+                    ? Array.from({ length: 4 }).map((_, i) => (
+                          <Skeleton key={i} className="h-[90px] rounded-xl bg-slate-200" />
+                      ))
+                    : [
+                          {
+                              label: "Total Guests",
+                              value: stats?.guests ?? 0,
+                              sub: "Registered in system",
+                              tone: "slate" as const,
+                              icon: <Users className="size-5" />,
+                          },
+                          {
+                              label: "Total Rooms",
+                              value: stats?.rooms ?? 0,
+                              sub: "Available inventory",
+                              tone: "indigo" as const,
+                              icon: <Hotel className="size-5" />,
+                          },
+                          {
+                              label: "Occupancy Rate",
+                              value: `${occupancyRate.toFixed(1)}%`,
+                              sub: "Current utilization",
+                              tone: "blue" as const,
+                              icon: <Percent className="size-5" />,
+                          },
+                          {
+                              label: "Total Revenue",
+                              value: currencyCompact(stats?.revenue),
+                              sub: "Collected so far",
+                              tone: "emerald" as const,
+                              icon: <Banknote className="size-5" />,
+                          },
+                      ].map((card, i) => (
+                          <StatCard
+                              key={card.label}
+                              icon={card.icon}
+                              tone={card.tone}
+                              label={card.label}
+                              value={card.value}
+                              sub={card.sub}
+                              className={i === 3 ? "col-span-2 lg:col-span-1" : ""}
+                          />
+                      ))}
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2">
+                {/* ─── QUICK STATS ─────────────────────────────────────────────── */}
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                    <h3 className="mb-3 text-sm font-bold uppercase tracking-wide text-slate-900">
                         Quick Stats
                     </h3>
-                    <div className="space-y-2.5 print:space-y-1">
-                        <div className="flex justify-between items-center border-b border-gray-100 pb-1.5 print:pb-0.5">
-                            <span className="text-[12.5px] text-gray-600 print:text-[10px]">
-                                Check-ins Today
-                            </span>
-                            <span className="bg-gray-600 text-white text-[11.5px] px-2.5 py-0.5 rounded-full print:bg-gray-600 print:text-white print:text-[9px] print:px-1.5 tabular-nums">
+                    <div className="space-y-3">
+                        <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                            <span className="text-xs text-slate-600">Check-ins Today</span>
+                            <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-blue-700">
                                 {checkInsToday}
                             </span>
                         </div>
-                        <div className="flex justify-between items-center border-b border-gray-100 pb-1.5 print:pb-0.5">
-                            <span className="text-[12.5px] text-gray-600 print:text-[10px]">
-                                Check-outs Today
-                            </span>
-                            <span className="bg-gray-600 text-white text-[11.5px] px-2.5 py-0.5 rounded-full print:bg-gray-600 print:text-white print:text-[9px] print:px-1.5 tabular-nums">
+                        <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                            <span className="text-xs text-slate-600">Check-outs Today</span>
+                            <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-amber-700">
                                 {checkOutsToday}
                             </span>
                         </div>
-                        <div className="flex justify-between items-center border-b border-gray-100 pb-1.5 print:pb-0.5">
-                            <span className="text-[12.5px] text-gray-600 print:text-[10px]">
-                                Pending Bookings
-                            </span>
-                            <span className="bg-gray-600 text-white text-[11.5px] px-2.5 py-0.5 rounded-full print:bg-gray-600 print:text-white print:text-[9px] print:px-1.5 tabular-nums">
+                        <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                            <span className="text-xs text-slate-600">Pending Bookings</span>
+                            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-slate-700">
                                 {pendingBookings}
                             </span>
                         </div>
-                        <div className="flex justify-between items-center">
-                            <span className="text-[12.5px] text-gray-600 print:text-[10px]">
-                                Rooms Available
-                            </span>
-                            <span className="bg-gray-600 text-white text-[11.5px] px-2.5 py-0.5 rounded-full print:bg-gray-600 print:text-white print:text-[9px] print:px-1.5 tabular-nums">
+                        <div className="flex items-center justify-between">
+                            <span className="text-xs text-slate-600">Rooms Available</span>
+                            <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-emerald-700">
                                 {roomsAvailable}
                             </span>
                         </div>
                     </div>
                 </div>
-                <div className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm print:shadow-none print:border print:border-gray-300 print:bg-white print:p-2 print:page-break-inside-avoid">
-                    <h3 className="text-[14px] font-semibold text-gray-800 mb-3 print:text-[11px] print:mb-1">
+
+                {/* ─── REVENUE SUMMARY ─────────────────────────────────────────── */}
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                    <h3 className="mb-3 text-sm font-bold uppercase tracking-wide text-slate-900">
                         Revenue Summary
                     </h3>
-                    <div className="space-y-2.5 print:space-y-1">
-                        <div className="flex justify-between items-center border-b border-gray-100 pb-1.5 print:pb-0.5">
-                            <span className="text-[12.5px] text-gray-600 print:text-[10px]">
-                                Total Revenue
-                            </span>
-                            <span className="font-medium text-[12.5px] text-gray-800 print:text-[10px] tabular-nums">
+                    <div className="space-y-3">
+                        <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                            <span className="text-xs text-slate-600">Total Revenue</span>
+                            <span className="text-xs font-semibold tabular-nums text-emerald-600">
                                 {currency(totalRevenue)}
                             </span>
                         </div>
-                        <div className="flex justify-between items-center border-b border-gray-100 pb-1.5 print:pb-0.5">
-                            <span className="text-[12.5px] text-gray-600 print:text-[10px]">
-                                Total Expenses
-                            </span>
-                            <span className="font-medium text-[12.5px] text-orange-600 print:text-[10px] tabular-nums">
+                        <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                            <span className="text-xs text-slate-600">Total Expenses</span>
+                            <span className="text-xs font-semibold tabular-nums text-orange-600">
                                 {currency(totalExpenses)}
                             </span>
                         </div>
-                        <div className="flex justify-between items-center">
-                            <span className="text-[12.5px] text-gray-600 print:text-[10px]">
-                                Net Profit
-                            </span>
+                        <div className="flex items-center justify-between">
+                            <span className="text-xs text-slate-600">Net Profit</span>
                             <span
-                                className={`font-medium text-[12.5px] ${totalProfit >= 0 ? "text-emerald-600" : "text-red-600"} print:text-[10px] tabular-nums`}
+                                className={`text-sm font-bold tabular-nums ${
+                                    totalProfit >= 0 ? "text-blue-600" : "text-red-600"
+                                }`}
                             >
                                 {currency(totalProfit)}
                             </span>
@@ -306,78 +382,61 @@ export default function DashboardReport({
                 </div>
             </div>
 
-            <div className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm print:shadow-none print:border print:border-gray-300 print:bg-white print:p-2 print:page-break-inside-avoid">
-                <h3 className="text-[14px] font-semibold text-gray-800 print:text-[11px]">
+            {/* ─── RECENT ACTIVITY ─────────────────────────────────────────── */}
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                <h3 className="mb-1 text-sm font-bold uppercase tracking-wide text-slate-900">
                     Recent Activity
                 </h3>
-                <p className="text-[12px] text-gray-500 mb-3 print:text-[9px] print:mb-1">
-                    Latest updates and events
-                </p>
-                <div className="space-y-2.5 print:space-y-1">
+                <p className="mb-3 text-xs text-slate-500">Latest updates and events</p>
+                <div className="space-y-2">
                     {recentBookings.length === 0 ? (
-                        <div className="text-center text-gray-400 py-3 text-[12px] print:text-[10px] print:py-1">
+                        <div className="py-6 text-center text-xs text-slate-400">
                             No recent activity
                         </div>
                     ) : (
-                        recentBookings
-                            .slice(0, 4)
-                            .map((booking: any, index: number) => {
-                                const guest =
-                                    booking.walk_in_guest?.full_name ||
-                                    `${booking.user?.first_name || ""} ${booking.user?.last_name || ""}`.trim() ||
-                                    "Guest";
-                                const room =
-                                    booking.booked_rooms?.[0]?.room
-                                        ?.room_number || "N/A";
-                                const status =
-                                    booking.booking_status || "pending";
-                                const time = new Date(
-                                    booking.updated_at,
-                                ).toLocaleString("en-PH", {
-                                    hour: "numeric",
-                                    minute: "2-digit",
-                                    hour12: true,
-                                });
-                                let icon = (
-                                    <UserCheck className="h-4 w-4 text-gray-600 print:h-3 print:w-3" />
-                                );
-                                let message = `${guest} checked in - Room ${room}`;
-                                if (status === "checked_out") {
-                                    icon = (
-                                        <UserX className="h-4 w-4 text-red-400 print:h-3 print:w-3" />
-                                    );
-                                    message = `${guest} checked out - Room ${room}`;
-                                } else if (status === "pending") {
-                                    icon = (
-                                        <Calendar className="h-4 w-4 text-amber-500 print:h-3 print:w-3" />
-                                    );
-                                    message = `New booking - ${guest} (Room ${room})`;
-                                } else if (status === "confirmed") {
-                                    icon = (
-                                        <CreditCard className="h-4 w-4 text-gray-600 print:h-3 print:w-3" />
-                                    );
-                                    message = `Payment received - Booking #${booking.booking_reference}`;
-                                } else if (status === "cancelled") {
-                                    icon = (
-                                        <AlertTriangle className="h-4 w-4 text-red-500 print:h-3 print:w-3" />
-                                    );
-                                    message = `Booking cancelled - ${guest} (Room ${room})`;
-                                }
-                                return (
-                                    <div
-                                        key={index}
-                                        className="flex items-center gap-3 text-[12.5px] p-2 rounded-lg hover:bg-gray-50 print:hover:bg-transparent print:text-[10px] print:p-1"
-                                    >
-                                        {icon}
-                                        <span className="text-gray-700">
-                                            {message}
-                                        </span>
-                                        <span className="text-[11px] text-gray-400 ml-auto print:text-[9px]">
-                                            {time}
-                                        </span>
-                                    </div>
-                                );
-                            })
+                        recentBookings.slice(0, 4).map((booking: any, index: number) => {
+                            const guest =
+                                booking.walk_in_guest?.full_name ||
+                                `${booking.user?.first_name || ""} ${booking.user?.last_name || ""}`.trim() ||
+                                "Guest";
+                            const room = booking.booked_rooms?.[0]?.room?.room_number || "N/A";
+                            const status = booking.booking_status || "pending";
+                            const time = new Date(booking.updated_at).toLocaleString("en-PH", {
+                                hour: "numeric",
+                                minute: "2-digit",
+                                hour12: true,
+                            });
+
+                            let icon = <UserCheck className="size-4 text-blue-500" />;
+                            let message = `${guest} checked in - Room ${room}`;
+
+                            if (status === "checked_out") {
+                                icon = <UserX className="size-4 text-slate-400" />;
+                                message = `${guest} checked out - Room ${room}`;
+                            } else if (status === "pending") {
+                                icon = <Calendar className="size-4 text-amber-500" />;
+                                message = `New booking - ${guest} (Room ${room})`;
+                            } else if (status === "confirmed") {
+                                icon = <CreditCard className="size-4 text-emerald-500" />;
+                                message = `Payment received - Booking #${booking.booking_reference}`;
+                            } else if (status === "cancelled") {
+                                icon = <AlertTriangle className="size-4 text-red-500" />;
+                                message = `Booking cancelled - ${guest} (Room ${room})`;
+                            }
+
+                            return (
+                                <div
+                                    key={index}
+                                    className="flex items-center gap-3 rounded-lg p-2 text-xs hover:bg-slate-50"
+                                >
+                                    {icon}
+                                    <span className="text-slate-700">{message}</span>
+                                    <span className="ml-auto text-[10px] text-slate-400">
+                                        {time}
+                                    </span>
+                                </div>
+                            );
+                        })
                     )}
                 </div>
             </div>

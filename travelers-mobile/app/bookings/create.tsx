@@ -276,6 +276,8 @@ export default function CreateBooking() {
 
   const [checkInDate, setCheckInDate] = useState<Date | null>(getToday());
   const [checkOutDate, setCheckOutDate] = useState<Date | null>(getTomorrow());
+  // Prevent automatic date suggestions from overriding manual selections
+  const hasManuallySelectedDatesRef = useRef(false);
   const [bookingType, setBookingType] = useState<BookingType>("overnight");
   const [expectedCheckInTime, setExpectedCheckInTime] = useState("2:00 PM");
   const [expectedCheckOutTime, setExpectedCheckOutTime] = useState("11:00 AM");
@@ -760,21 +762,25 @@ export default function CreateBooking() {
 
       const suggestions = findSuggestedDates(ranges, 3);
       setSuggestedDates(suggestions);
+      // Only apply automatic dates if the guest has not
+      // manually selected dates from the calendar.
+      if (!hasManuallySelectedDatesRef.current) {
+        if (suggestions.length > 0) {
+          setCheckInDate(suggestions[0].checkIn);
 
-      if (suggestions.length > 0) {
-        setCheckInDate(suggestions[0].checkIn);
-
-        if (bookingType === "overnight") {
-          setCheckOutDate(suggestions[0].checkOut);
+          if (bookingType === "overnight") {
+            setCheckOutDate(suggestions[0].checkOut);
+          } else {
+            setCheckOutDate(null);
+          }
         } else {
-          setCheckOutDate(null);
+          const automatic = findAutomaticDates(ranges);
+
+          setCheckInDate(automatic.checkIn);
+          setCheckOutDate(
+            bookingType === "overnight" ? automatic.checkOut : null,
+          );
         }
-      } else {
-        const automatic = findAutomaticDates(ranges);
-        setCheckInDate(automatic.checkIn);
-        setCheckOutDate(
-          bookingType === "overnight" ? automatic.checkOut : null,
-        );
       }
     } catch (error: any) {
       if (requestId !== bookedDatesRequestRef.current) return;
@@ -998,8 +1004,8 @@ export default function CreateBooking() {
     }
 
     const currentIndex = suggestedDates.findIndex(
-      (s) =>
-        checkInDate && dateToNumber(s.checkIn) === dateToNumber(checkInDate),
+      (item) =>
+        checkInDate && dateToNumber(item.checkIn) === dateToNumber(checkInDate),
     );
 
     const nextIndex =
@@ -1009,6 +1015,8 @@ export default function CreateBooking() {
 
     const chosen = suggestedDates[nextIndex];
 
+    // Auto Pick deliberately changes the dates.
+    // It does not disable future manual selections.
     setCheckInDate(chosen.checkIn);
 
     if (bookingType === "overnight") {
@@ -1017,7 +1025,6 @@ export default function CreateBooking() {
       setCheckOutDate(null);
     }
   };
-
   // =======================================================
   // OPEN ADD ROOM MODAL
   // =======================================================
@@ -1828,6 +1835,7 @@ export default function CreateBooking() {
 
   const handleCheckInSelect = (dateString: string) => {
     const selected = parseDate(dateString);
+
     if (isDateBooked(selected)) {
       Alert.alert(
         "Date Unavailable",
@@ -1836,18 +1844,32 @@ export default function CreateBooking() {
       return;
     }
 
+    // Remember that the guest manually selected a date.
+    hasManuallySelectedDatesRef.current = true;
+
     setCheckInDate(selected);
-    if (checkOutDate && checkOutDate <= selected) setCheckOutDate(null);
+
+    // Reset checkout only if it is no longer valid.
+    if (checkOutDate && checkOutDate <= selected) {
+      setCheckOutDate(null);
+    }
+
     setShowCheckIn(false);
   };
-
   // =======================================================
   // MAIN CHECK-OUT
   // =======================================================
 
   const handleCheckOutSelect = (dateString: string) => {
     const selected = parseDate(dateString);
-    if (!checkInDate) return;
+
+    if (!checkInDate) {
+      Alert.alert(
+        "Check-in Required",
+        "Please select your check-in date first.",
+      );
+      return;
+    }
 
     if (selected <= checkInDate) {
       Alert.alert("Invalid Check-out", "Check-out must be after check-in.");
@@ -1861,6 +1883,8 @@ export default function CreateBooking() {
       );
       return;
     }
+
+    hasManuallySelectedDatesRef.current = true;
 
     setCheckOutDate(selected);
     setShowCheckOut(false);
@@ -2139,7 +2163,10 @@ export default function CreateBooking() {
                           <TouchableOpacity
                             key={`${range.checkIn.toISOString()}-${index}`}
                             onPress={() => {
+                              hasManuallySelectedDatesRef.current = true;
+
                               setCheckInDate(range.checkIn);
+
                               if (bookingType === "overnight") {
                                 setCheckOutDate(range.checkOut);
                               } else {
@@ -3061,7 +3088,7 @@ export default function CreateBooking() {
           borderTopWidth: 0,
           shadowColor: "#1a4a35",
           shadowOffset: { width: 0, height: -5 },
-          shadowOpacity: 0.20,
+          shadowOpacity: 0.2,
           shadowRadius: 20,
           elevation: 12,
         }}
@@ -3329,9 +3356,19 @@ export default function CreateBooking() {
             >
               <Calendar
                 markingType="custom"
-                minDate={formatDate(new Date())}
-                markedDates={checkInMarkedDates}
-                onDayPress={(day) => handleCheckInSelect(day.dateString)}
+                minDate={
+                  checkInDate
+                    ? formatDate(
+                        new Date(
+                          checkInDate.getFullYear(),
+                          checkInDate.getMonth(),
+                          checkInDate.getDate() + 1,
+                        ),
+                      )
+                    : formatDate(new Date())
+                }
+                markedDates={checkOutMarkedDates}
+                onDayPress={(day) => handleCheckOutSelect(day.dateString)}
                 theme={{
                   backgroundColor: "#FFFFFF",
                   calendarBackground: "#FFFFFF",
@@ -4290,8 +4327,8 @@ export default function CreateBooking() {
                 <Calendar
                   markingType="custom"
                   minDate={formatDate(new Date())}
-                  markedDates={checkInMarkedDates}
-                  onDayPress={(day) => handleCheckInSelect(day.dateString)}
+                  markedDates={draftCheckInMarkedDates}
+                  onDayPress={(day) => handleDraftCheckInSelect(day.dateString)}
                   theme={{
                     backgroundColor: "#FFFFFF",
                     calendarBackground: "#FFFFFF",
@@ -4408,7 +4445,9 @@ export default function CreateBooking() {
                   draftCheckInDate
                     ? formatDate(
                         new Date(
-                          draftCheckInDate.getTime() + 24 * 60 * 60 * 1000,
+                          draftCheckInDate.getFullYear(),
+                          draftCheckInDate.getMonth(),
+                          draftCheckInDate.getDate() + 1,
                         ),
                       )
                     : formatDate(new Date())

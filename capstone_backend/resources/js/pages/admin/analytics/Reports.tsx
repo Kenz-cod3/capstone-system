@@ -1,6 +1,5 @@
 import React, {
     useEffect,
-    useMemo,
     useState,
     useCallback,
     useRef,
@@ -11,7 +10,6 @@ import React, {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
     Tooltip,
     TooltipContent,
@@ -39,6 +37,8 @@ import {
     Menu,
     Eye,
     Settings,
+    Maximize,
+    Minimize,
 } from "lucide-react";
 
 import api from "@/services/api";
@@ -67,9 +67,6 @@ import { PrintPreviewButton } from "./components/PrintPreviewButton";
 
 /* ========================================================================== */
 /*  SCOPED STYLES                                                             */
-/*  All rules are prefixed with `.reports-root` so they never leak outside    */
-/*  this component. Only intentional globals remain (@media print, and        */
-/*  body.print-preview-active to hide the app shell during preview).          */
 /* ========================================================================== */
 const REPORT_STYLES = `
 /* ---------- numeric font ---------- */
@@ -372,23 +369,28 @@ const REPORT_STYLES = `
 
 /* ---------- Sidebar (scoped) ---------- */
 .reports-root .sidebar-white {
-    background: #ffffff;
+    background: #ffffff !important;
     border-right: 1px solid #e5e7eb;
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 }
-.reports-root .sidebar-white .active-tab {
+
+/* 👇 SIGURADUHIN NA HINDI MAGBABAGO ANG SIDEBAR BACKGROUND */
+.reports-root .sidebar-white:has(.menu-item.bg-emerald-500) {
+    background: #ffffff !important;
+}
+
+/* 👇 ACTIVE BUTTON LANG ANG GREEN */
+.reports-root .sidebar-white .menu-item.bg-emerald-500 {
     background: #10b981 !important;
     color: white !important;
+    box-shadow: 0 4px 6px -1px rgba(16, 185, 129, 0.2) !important;
 }
-.reports-root .sidebar-white .menu-item:hover {
+
+/* 👇 HOVER STATE PARA SA MGA HINDI ACTIVE */
+.reports-root .sidebar-white .menu-item:not(.bg-emerald-500):hover {
     background: #d1fae5 !important;
     color: #065f46 !important;
 }
-.reports-root .white-badge {
-    background: #6b7280;
-    color: white;
-}
-.reports-root .white-badge:hover { background: #4b5563; }
 .reports-root .scrollbar-mint::-webkit-scrollbar {
     width: 6px;
     height: 6px;
@@ -443,21 +445,6 @@ const REPORT_STYLES = `
     outline: none !important;
     box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.35) !important;
     border-color: #10b981 !important;
-}
-.reports-root [data-radix-popper-content-wrapper] *:focus,
-.reports-root [data-radix-popper-content-wrapper] *:focus-visible,
-.reports-root [role="menu"]:focus,
-.reports-root [role="menu"]:focus-visible,
-.reports-root [role="listbox"]:focus,
-.reports-root [role="listbox"]:focus-visible,
-.reports-root [role="dialog"]:focus,
-.reports-root [role="dialog"]:focus-visible {
-    outline: none !important;
-    box-shadow: none !important;
-}
-.reports-root .sidebar-white button:focus-visible {
-    outline: none !important;
-    box-shadow: inset 0 0 0 1.5px #10b981;
 }
 
 /* ---------- Print (GLOBAL by necessity) ---------- */
@@ -526,29 +513,42 @@ const REPORT_STYLES = `
     .reports-root .print-header { display: none !important; }
 }
 
-/* ---------- GLOBAL app shell hide during preview (intentional) ---------- */
+/* ========================================================================== */
+/*  👇 ADMIN SHELL HIDING (PARA SA FULLSCREEN AT PRINT PREVIEW) 👇            */
+/* ========================================================================== */
+body.reports-fullscreen-active #admin-layout-wrapper,
+body.print-preview-active #admin-layout-wrapper {
+    display: block !important;
+    height: 100vh !important;
+    width: 100vw !important;
+    overflow: hidden !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #f5f5f5 !important;
+}
+
+body.reports-fullscreen-active header,
+body.reports-fullscreen-active nav,
+body.reports-fullscreen-active aside,
+body.reports-fullscreen-active .mobile-sidebar,
+body.reports-fullscreen-active .admin-header,
+body.reports-fullscreen-active .admin-sidebar,
+body.print-preview-active header,
+body.print-preview-active nav,
 body.print-preview-active aside,
-body.print-preview-active nav.app-sidebar,
-body.print-preview-active .app-sidebar,
-body.print-preview-active .main-sidebar,
-body.print-preview-active .admin-sidebar,
-body.print-preview-active [data-app-sidebar],
-body.print-preview-active [data-sidebar] {
-    display: none !important;
-}
-body.print-preview-active .app-header,
+body.print-preview-active .mobile-sidebar,
 body.print-preview-active .admin-header,
-body.print-preview-active [data-app-header] {
+body.print-preview-active .admin-sidebar {
     display: none !important;
 }
-body.print-preview-active main,
-body.print-preview-active .app-main,
-body.print-preview-active .admin-main,
-body.print-preview-active [data-app-main] {
-    margin-left: 0 !important;
-    padding-left: 0 !important;
-    width: 100% !important;
-    max-width: 100% !important;
+
+body.reports-fullscreen-active .reports-root,
+body.print-preview-active .reports-root {
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 99999 !important;
+    background: #f9fafb !important;
+    overflow-y: auto !important;
 }
 `;
 
@@ -1138,18 +1138,18 @@ export const reportMenuItems: ReportMenuItem[] = [
         icon: <AlertTriangle className="h-4 w-4" />,
         group: "Safety",
     },
-    {
-        id: "reviews",
-        label: "Guest Reviews",
-        icon: <Star className="h-4 w-4" />,
-        group: "Guest Experience",
-    },
-    {
-        id: "inquiries",
-        label: "Inquiries",
-        icon: <MessageSquare className="h-4 w-4" />,
-        group: "Guest Experience",
-    },
+    // {
+    //     id: "reviews",
+    //     label: "Guest Reviews",
+    //     icon: <Star className="h-4 w-4" />,
+    //     group: "Guest Experience",
+    // },
+    // {
+    //     id: "inquiries",
+    //     label: "Inquiries",
+    //     icon: <MessageSquare className="h-4 w-4" />,
+    //     group: "Guest Experience",
+    // },
 ];
 
 /* ========================================================================== */
@@ -1519,8 +1519,11 @@ export default function Reports() {
     const [searchQuery, setSearchQuery] = useState("");
     const [filterType, setFilterType] = useState("all");
     const [isPrintPreview, setIsPrintPreview] = useState(false);
-    const [includeGuestNames, setIncludeGuestNames] = useState(false);
+    const [includeGuestNames, setIncludeGuestNames] = useState(true);
     const [settingsOpen, setSettingsOpen] = useState(false);
+
+    // 👇 BAGONG STATE PARA SA FULLSCREEN/FOCUS MODE
+    const [isFullscreen, setIsFullscreen] = useState(false);
 
     const [settings, setSettings] = useState<ReportSettings>(() => {
         if (typeof window === "undefined") return DEFAULT_SETTINGS;
@@ -1545,17 +1548,23 @@ export default function Reports() {
         }
     });
 
-    /* Hide GLOBAL app sidebar during preview */
+    /* 👇 I-APPLY ANG MGA CLASS SA BODY PARA MA-HIDE ANG ADMIN LAYOUT */
     useEffect(() => {
         if (isPrintPreview) {
             document.body.classList.add("print-preview-active");
+            document.body.classList.remove("reports-fullscreen-active");
+        } else if (isFullscreen) {
+            document.body.classList.add("reports-fullscreen-active");
+            document.body.classList.remove("print-preview-active");
         } else {
             document.body.classList.remove("print-preview-active");
+            document.body.classList.remove("reports-fullscreen-active");
         }
         return () => {
             document.body.classList.remove("print-preview-active");
+            document.body.classList.remove("reports-fullscreen-active");
         };
-    }, [isPrintPreview]);
+    }, [isPrintPreview, isFullscreen]);
 
     const applySettings = useCallback((next: ReportSettings) => {
         setSettings((prev) => {
@@ -1623,7 +1632,7 @@ export default function Reports() {
         measure();
         window.addEventListener("resize", measure);
         return () => window.removeEventListener("resize", measure);
-    }, [isPrintPreview]);
+    }, [isPrintPreview, isFullscreen]);
 
     const [previewPage, setPreviewPage] = useState(1);
     const [previewTotalPages, setPreviewTotalPages] = useState(1);
@@ -1816,7 +1825,7 @@ export default function Reports() {
                                 "menu-item select-none transition-colors duration-150",
                                 isActive
                                     ? "bg-emerald-500 text-white shadow-md"
-                                    : "text-gray-600 hover:bg-emerald-50 hover:text-emerald-700",
+                                    : "text-gray-600 hover:bg-emerald-50 hover:text-emerald-700 menu-item",
                             )}
                             onClick={() => {
                                 setActiveTab(item.id);
@@ -1912,15 +1921,40 @@ export default function Reports() {
                 {!isPrintPreview && (
                     <div className="sticky top-0 z-10 bg-white border-b border-gray-200 px-6 py-4 no-print flex-shrink-0">
                         <div className="flex flex-wrap items-center justify-between gap-4">
-                            <div>
-                                <h1 className="text-2xl font-semibold tracking-tight text-gray-800">
-                                    Reports
-                                </h1>
-                                <p className="text-[12px] text-gray-500">
-                                    Review records using search, date filters,
-                                    and pagination
-                                </p>
+                            {/* 👇 INAYOS NA ALIGNMENT PARA SA TITLE AT [ ] BUTTON 👇 */}
+                            <div className="flex items-center gap-3">
+                                <div className="flex flex-col justify-center">
+                                    <h1 className="text-2xl font-semibold tracking-tight text-gray-800 leading-none mb-1">
+                                        Reports
+                                    </h1>
+                                    <p className="text-[12px] text-gray-500">
+                                        Review records using search, date
+                                        filters, and pagination
+                                    </p>
+                                </div>
+
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() =>
+                                        setIsFullscreen(!isFullscreen)
+                                    }
+                                    title={
+                                        isFullscreen
+                                            ? "Exit Fullscreen"
+                                            : "Fullscreen Mode"
+                                    }
+                                    className="h-8 w-8 text-gray-400 hover:bg-gray-100 hover:text-gray-700 focus:ring-0 ml-1"
+                                >
+                                    {isFullscreen ? (
+                                        <Minimize className="h-5 w-5" />
+                                    ) : (
+                                        <Maximize className="h-5 w-5" />
+                                    )}
+                                </Button>
                             </div>
+
+                            {/* Right side controls */}
                             <div className="flex flex-wrap items-center gap-3">
                                 <div className="relative">
                                     <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-gray-400" />
@@ -2007,7 +2041,7 @@ export default function Reports() {
                         ref={sidebarRef}
                         className={cn(
                             "sidebar-white sidebar-scrollbar no-print shrink-0 relative hidden lg:block",
-                            "overflow-x-hidden overflow-y-auto",
+                            "overflow-x-hidden overflow-y-auto bg-white", // 👈 Dinagdagan ng bg-white para sure
                             "transition-[width] duration-200 ease-linear motion-reduce:transition-none",
                         )}
                         style={{

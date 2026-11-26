@@ -1,62 +1,158 @@
 import { useEffect, useMemo, useState } from "react";
+import {
+    BedDouble,
+    CheckCircle2,
+    ChevronLeft,
+    ChevronRight,
+    Clock,
+    DoorOpen,
+    Hotel,
+    Percent,
+    Wrench,
+} from "lucide-react";
+
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
     DEFAULT_SETTINGS,
     dateFmt,
     fetchJson,
+    paginateRows,
     DocumentSheet,
     DocumentTable,
-    ScreenHeader,
-    Pagination,
-    paginateRows,
     type ReportProps,
     type DocColumn,
 } from "../Reports";
 
+// ─── TYPES ──────────────────────────────────────────────────────────────────────
 type RoomRow = {
     id: number;
     date: string;
     room_number: string;
     room_type: any;
+    guest_name?: string | null;
     display_status: string;
-    guest_name: string;
     display_check_in: string | null;
     display_check_out: string | null;
     display_stay_type: string | null;
 };
 
-const statusBadgeClass = (status: string) => {
-    switch ((status || "").toLowerCase()) {
-        case "available":   return "bg-emerald-50 text-emerald-700 border-emerald-200";
-        case "occupied":    return "bg-blue-50 text-blue-700 border-blue-200";
-        case "reserved":    return "bg-amber-50 text-amber-700 border-amber-200";
-        case "maintenance": return "bg-red-50 text-red-700 border-red-200";
-        default:            return "bg-gray-50 text-gray-700 border-gray-200";
+// ─── SHARED STYLE CONSTANTS (Same as CashManagement / Maintenance) ──────────────
+const selectTriggerCls =
+    "h-8 w-[110px] gap-2 rounded-lg !border !border-slate-200 !bg-white px-3 text-xs font-medium text-slate-700 shadow-sm outline-none transition-colors hover:!border-slate-300 hover:!bg-slate-50 focus:!border-emerald-500 focus:!ring-2 focus:!ring-emerald-500/20 focus-visible:!border-emerald-500 focus-visible:!ring-2 focus-visible:!ring-emerald-500/20 data-[state=open]:!border-emerald-500 data-[state=open]:!ring-2 data-[state=open]:!ring-emerald-500/20";
+const selectContentCls =
+    "rounded-lg border border-slate-200 bg-white p-1 shadow-md outline-none ring-0 focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0";
+const selectItemCls =
+    "cursor-pointer rounded-md py-2 pl-2 pr-8 text-xs font-medium text-slate-700 focus:bg-emerald-50 focus:text-emerald-700 data-[state=checked]:font-semibold data-[state=checked]:text-emerald-700";
+
+const badgeBase =
+    "inline-flex whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold capitalize";
+const thCls =
+    "whitespace-nowrap px-2 py-2.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500";
+const tdCls = "px-2 py-2.5";
+const pageBtnCls =
+    "inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50";
+
+const PER_PAGE_OPTIONS = ["10", "20", "50", "100"];
+
+const TONE_CLS = {
+    emerald: "bg-emerald-100 text-emerald-700",
+    blue: "bg-blue-100 text-blue-700",
+    amber: "bg-amber-100 text-amber-700",
+    slate: "bg-slate-100 text-slate-700",
+    red: "bg-red-100 text-red-700",
+} as const;
+
+// ─── HELPERS ────────────────────────────────────────────────────────────────────
+const formatDate = (value: string | null | undefined) => {
+    if (!value) return "—";
+    try {
+        return dateFmt(value);
+    } catch {
+        return value;
     }
 };
 
 const getStatusColor = (statusName: string) => {
     switch ((statusName || "").toLowerCase()) {
-        case "available":   return "#2e7d64";
-        case "reserved":    return "#fbbf24";
-        case "occupied":    return "#3b82f6";
-        case "maintenance": return "#ef4444";
-        default:            return "#6b7280";
+        case "available":
+            return "#2e7d64"; // Emerald
+        case "reserved":
+            return "#fbbf24"; // Amber
+        case "occupied":
+            return "#3b82f6"; // Blue
+        case "maintenance":
+            return "#ef4444"; // Red
+        default:
+            return "#6b7280"; // Slate
     }
 };
 
-const formatDate = (value: string | null | undefined) => {
-    if (!value) return "—";
-    try { return dateFmt(value); } catch { return value; }
-};
+// ─── SMALL UI PIECES ────────────────────────────────────────────────────────────
+function StatCard({
+    icon,
+    tone,
+    label,
+    value,
+    sub,
+    className = "",
+}: {
+    icon: React.ReactNode;
+    tone: keyof typeof TONE_CLS;
+    label: string;
+    value: string | number;
+    sub: string;
+    className?: string;
+}) {
+    return (
+        <div
+            className={`flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm ${className}`}
+        >
+            <div
+                className={`flex size-10 shrink-0 items-center justify-center rounded-xl ${TONE_CLS[tone]}`}
+            >
+                {icon}
+            </div>
+            <div className="min-w-0">
+                <p className="truncate text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                    {label}
+                </p>
+                <p className="truncate text-lg font-bold tabular-nums text-slate-900">
+                    {value}
+                </p>
+                <p className="truncate text-[11px] text-slate-500">{sub}</p>
+            </div>
+        </div>
+    );
+}
 
+function StatusBadge({ status }: { status: string }) {
+    const s = (status || "").toLowerCase();
+    let cls = "border-slate-200 bg-slate-100 text-slate-600";
+
+    if (s === "available")
+        cls = "border-emerald-200 bg-emerald-50 text-emerald-700";
+    else if (s === "occupied") cls = "border-blue-200 bg-blue-50 text-blue-700";
+    else if (s === "reserved")
+        cls = "border-amber-200 bg-amber-50 text-amber-700";
+    else if (s === "maintenance") cls = "border-red-200 bg-red-50 text-red-700";
+
+    return <span className={`${badgeBase} ${cls}`}>{status || "—"}</span>;
+}
+
+// ─── MAIN COMPONENT ─────────────────────────────────────────────────────────────
 export default function OccupancyReports({
     start,
     end,
     isPrintPreview,
     currentPreviewPage = 1,
     onPagesCountChange,
-    includeGuestNames,
     settings = DEFAULT_SETTINGS,
 }: ReportProps) {
     const orientation = settings.orientation;
@@ -66,12 +162,16 @@ export default function OccupancyReports({
     const [perPage, setPerPage] = useState(50);
 
     useEffect(() => {
+        setPage(1);
+    }, [start, end]);
+
+    useEffect(() => {
         let cancelled = false;
         setLoading(true);
         const params = new URLSearchParams();
         if (start) params.set("start_date", start);
         if (end) params.set("end_date", end);
-        
+
         if (isPrintPreview) {
             params.set("page", "1");
             params.set("per_page", "1000");
@@ -84,18 +184,86 @@ export default function OccupancyReports({
             .then((d) => !cancelled && setData(d))
             .catch((err) => console.error("Occupancy API error:", err))
             .finally(() => !cancelled && setLoading(false));
-        return () => { cancelled = true; };
+
+        return () => {
+            cancelled = true;
+        };
     }, [start, end, page, perPage, isPrintPreview]);
 
-    useEffect(() => { setPage(1); }, [start, end]);
+    // ─── DERIVED VALUES ──────────────────────────────────────────────────────────
+    const initialLoading = loading && !data;
+    const isRefreshing = loading && !!data;
 
     const summary = data?.summary || {
-        total_rooms: 0, occupied_rooms: 0, available_rooms: 0, reserved_rooms: 0,
-        preparing_rooms: 0, ongoing_rooms: 0, maintenance_rooms: 0, occupancy_rate: 0,
+        total_rooms: 0,
+        occupied_rooms: 0,
+        available_rooms: 0,
+        reserved_rooms: 0,
+        preparing_rooms: 0,
+        ongoing_rooms: 0,
+        maintenance_rooms: 0,
+        occupancy_rate: 0,
         room_status: [],
     };
-    const paginatedRooms = data?.rooms || { data: [], current_page: 1, last_page: 1, total: 0, per_page: 50 };
+
+    const paginatedRooms = data?.rooms || {
+        data: [],
+        current_page: 1,
+        last_page: 1,
+        total: 0,
+        per_page: 50,
+    };
     const rooms: RoomRow[] = paginatedRooms.data || [];
+    const lastPage = paginatedRooms.last_page || 1;
+    const totalRecords = paginatedRooms.total || 0;
+    const currentPage = paginatedRooms.current_page || page;
+
+    const from = totalRecords === 0 ? 0 : (currentPage - 1) * perPage + 1;
+    const to = Math.min(from + rooms.length - 1, totalRecords);
+
+    const dateRangeText =
+        start && end ? `${dateFmt(start)} – ${dateFmt(end)}` : "All dates";
+    const periodLower =
+        dateRangeText.toLowerCase() === "all dates"
+            ? "all dates"
+            : dateRangeText;
+
+    const summarySentence =
+        `Occupancy for ${periodLower}: ${summary.total_rooms} total room${summary.total_rooms === 1 ? "" : "s"}, ` +
+        `${summary.occupied_rooms} occupied, ${summary.available_rooms} available, ` +
+        `${summary.reserved_rooms} reserved, ${summary.maintenance_rooms} under maintenance. ` +
+        `Occupancy rate is ${summary.occupancy_rate}%.`;
+
+    const summaryCards = [
+        {
+            label: "Total Rooms",
+            value: summary.total_rooms || 0,
+            sub: "In the system",
+            tone: "slate" as const,
+            icon: <Hotel className="size-5" />,
+        },
+        {
+            label: "Occupied",
+            value: summary.occupied_rooms || 0,
+            sub: "Currently stayed in",
+            tone: "blue" as const,
+            icon: <BedDouble className="size-5" />,
+        },
+        {
+            label: "Available",
+            value: summary.available_rooms || 0,
+            sub: "Ready for guests",
+            tone: "emerald" as const,
+            icon: <CheckCircle2 className="size-5" />,
+        },
+        {
+            label: "Occupancy Rate",
+            value: `${summary.occupancy_rate || 0}%`,
+            sub: "Of total capacity",
+            tone: "amber" as const,
+            icon: <Percent className="size-5" />,
+        },
+    ];
 
     const rowChunks = useMemo(
         () => paginateRows(rooms, orientation, settings.ending),
@@ -109,54 +277,93 @@ export default function OccupancyReports({
         }
     }, [isPrintPreview, previewTotalPages, onPagesCountChange]);
 
-    if (loading && !data) return <Skeleton className="h-64 w-full" />;
+    // ─── HANDLERS ────────────────────────────────────────────────────────────────
+    const handlePerPageChange = (value: string) => {
+        setPerPage(Number(value));
+        setPage(1);
+    };
 
-    const dateRangeText = start && end ? `${dateFmt(start)} – ${dateFmt(end)}` : "All dates";
-    const periodLower = dateRangeText.toLowerCase() === "all dates" ? "all dates" : dateRangeText;
-
-    const summarySentence =
-        `Occupancy for ${periodLower}: ${summary.total_rooms} total room${summary.total_rooms === 1 ? "" : "s"}, ` +
-        `${summary.occupied_rooms} occupied, ${summary.available_rooms} available, ` +
-        `${summary.reserved_rooms} reserved, ${summary.maintenance_rooms} under maintenance. ` +
-        `Occupancy rate is ${summary.occupancy_rate}%.`;
-
-    /* ===================================================================== */
-    /*  PRINT PREVIEW                                                        */
-    /* ===================================================================== */
+    // ─── PRINT PREVIEW ───────────────────────────────────────────────────────────
     if (isPrintPreview) {
+        if (initialLoading) return <Skeleton className="h-64 w-full" />;
+
         const statusCols: DocColumn<any>[] = [
             { key: "no", label: "No.", weight: 1, render: (_r, i) => i + 1 },
-            { key: "name", label: "Room Status", weight: 6, render: (r) => r.name },
-            { key: "value", label: "Count", weight: 2, align: "right", render: (r) => r.value || 0 },
+            {
+                key: "name",
+                label: "Room Status",
+                weight: 6,
+                render: (r) => r.name,
+            },
+            {
+                key: "value",
+                label: "Count",
+                weight: 2,
+                align: "right",
+                render: (r) => r.value || 0,
+            },
         ];
 
         const roomCols: DocColumn<RoomRow>[] = [
             { key: "no", label: "No.", weight: 1, render: (_r, i) => i + 1 },
-            { key: "date", label: "Date", weight: 2, render: (r) => formatDate(r.date) },
-            { key: "room_number", label: "Room", weight: 2, render: (r) => r.room_number || "—" },
-            { 
-                key: "room_type", 
-                label: "Type", 
-                weight: 3, 
-                render: (r) => {
-                    if (!r.room_type) return "—";
-                    return typeof r.room_type === "object" ? r.room_type.type_name : r.room_type;
-                } 
+            {
+                key: "date",
+                label: "Date",
+                weight: 2,
+                render: (r) => formatDate(r.date),
             },
-            { key: "display_status", label: "Status", weight: 2, render: (r) => (r.display_status ? r.display_status.toUpperCase() : "—") },
+            {
+                key: "room_number",
+                label: "Room",
+                weight: 2,
+                render: (r) => r.room_number || "—",
+            },
             {
                 key: "guest_name",
                 label: "Guest",
-                weight: 3,
-                render: (r) => includeGuestNames ? r.guest_name || "—" : r.guest_name && r.guest_name !== "—" ? "••••" : "—",
+                weight: 4,
+                render: (r) => r.guest_name || "—",
             },
-            { key: "display_check_in", label: "Check-In", weight: 2, render: (r) => formatDate(r.display_check_in) },
-            { key: "display_check_out", label: "Check-Out", weight: 2, render: (r) => formatDate(r.display_check_out) },
+            {
+                key: "room_type",
+                label: "Type",
+                weight: 3,
+                render: (r) => {
+                    if (!r.room_type) return "—";
+                    return typeof r.room_type === "object"
+                        ? r.room_type.type_name
+                        : r.room_type;
+                },
+            },
+            {
+                key: "display_status",
+                label: "Status",
+                weight: 2,
+                render: (r) =>
+                    r.display_status ? r.display_status.toUpperCase() : "—",
+            },
+            {
+                key: "display_check_in",
+                label: "Check-In",
+                weight: 2,
+                render: (r) => formatDate(r.display_check_in),
+            },
+            {
+                key: "display_check_out",
+                label: "Check-Out",
+                weight: 2,
+                render: (r) => formatDate(r.display_check_out),
+            },
             {
                 key: "display_stay_type",
                 label: "Stay",
                 weight: 2,
-                render: (r) => r.display_stay_type ? (r.display_stay_type === "short_stay" ? "Short" : "Overnight") : "—",
+                render: (r) =>
+                    r.display_stay_type
+                        ? r.display_stay_type === "short_stay"
+                            ? "Short"
+                            : "Overnight"
+                        : "—",
             },
         ];
 
@@ -168,7 +375,7 @@ export default function OccupancyReports({
                     const isLast = idx === rowChunks.length - 1;
                     const chunkStart = startIdx;
                     startIdx += chunk.length;
-                    
+
                     return (
                         <div
                             key={idx}
@@ -178,30 +385,39 @@ export default function OccupancyReports({
                             <DocumentSheet
                                 reportTitle="Occupancy Report"
                                 periodText={dateRangeText}
-                                generatedText={new Date().toLocaleString("en-PH")}
+                                generatedText={new Date().toLocaleString(
+                                    "en-PH",
+                                )}
                                 pageNumber={idx + 1}
                                 totalPages={previewTotalPages}
                                 isLastPage={isLast}
                                 summarySentence={summarySentence}
-                                containsPersonalInfo={includeGuestNames}
+                                containsPersonalInfo={false}
                                 settings={settings}
                             >
                                 <div className="space-y-4">
                                     {idx === 0 && (
                                         <div>
-                                            <h4 className="text-[11px] font-semibold text-gray-700 mb-1">Room Status Summary</h4>
-                                            <DocumentTable<any> columns={statusCols} rows={summary.room_status || []} emptyText="No room data available." includeGuestNames={includeGuestNames} />
+                                            <h4 className="mb-1 text-[11px] font-semibold text-gray-700">
+                                                Room Status Summary
+                                            </h4>
+                                            <DocumentTable<any>
+                                                columns={statusCols}
+                                                rows={summary.room_status || []}
+                                                emptyText="No room data available."
+                                            />
                                         </div>
                                     )}
                                     <div>
-                                        <h4 className="text-[11px] font-semibold text-gray-700 mb-1">Room Details</h4>
-                                        <DocumentTable<RoomRow> 
-                                            columns={roomCols} 
-                                            rows={chunk} 
+                                        <h4 className="mb-1 text-[11px] font-semibold text-gray-700">
+                                            Room Details
+                                        </h4>
+                                        <DocumentTable<RoomRow>
+                                            columns={roomCols}
+                                            rows={chunk}
                                             startIndex={chunkStart}
-                                            emptyText="No rooms available." 
-                                            showEndOfReport={isLast} 
-                                            includeGuestNames={includeGuestNames} 
+                                            emptyText="No rooms available."
+                                            showEndOfReport={isLast}
                                         />
                                     </div>
                                 </div>
@@ -213,133 +429,388 @@ export default function OccupancyReports({
         );
     }
 
-    /* ===================================================================== */
-    /*  SCREEN VIEW                                                          */
-    /* ===================================================================== */
+    // ─── SCREEN VIEW ─────────────────────────────────────────────────────────────
     return (
-        <div className="space-y-4 print:space-y-2">
-            <ScreenHeader title="Occupancy Reports" subtitle={`${dateRangeText} · Generated ${new Date().toLocaleString("en-PH")}`} />
-
-            {/* Summary cards */}
-            <div className="grid gap-4 grid-cols-2 md:grid-cols-2 lg:grid-cols-4 print:grid-cols-4 print:gap-2">
-                <div className="bg-white border border-gray-200 rounded-lg p-5 shadow-sm print:shadow-none print:border print:border-gray-300 print:bg-white print:p-2">
-                    <div className="text-[12px] text-gray-500 font-medium print:text-[9px]">Total Rooms</div>
-                    <div className="text-3xl font-semibold text-gray-800 mt-2 print:text-[16px] print:mt-1 tabular-nums">{summary.total_rooms || 0}</div>
-                </div>
-                <div className="bg-white border border-gray-200 rounded-lg p-5 shadow-sm print:shadow-none print:border print:border-gray-300 print:bg-white print:p-2">
-                    <div className="text-[12px] text-gray-500 font-medium print:text-[9px]">Occupied</div>
-                    <div className="text-3xl font-semibold text-gray-800 mt-2 print:text-[16px] print:mt-1 tabular-nums">{summary.occupied_rooms || 0}</div>
-                </div>
-                <div className="bg-white border border-gray-200 rounded-lg p-5 shadow-sm print:shadow-none print:border print:border-gray-300 print:bg-white print:p-2">
-                    <div className="text-[12px] text-gray-500 font-medium print:text-[9px]">Available</div>
-                    <div className="text-3xl font-semibold text-gray-800 mt-2 print:text-[16px] print:mt-1 tabular-nums">{summary.available_rooms || 0}</div>
-                </div>
-                <div className="bg-white border border-gray-200 rounded-lg p-5 shadow-sm print:shadow-none print:border print:border-gray-300 print:bg-white print:p-2">
-                    <div className="text-[12px] text-gray-500 font-medium print:text-[9px]">Occupancy Rate</div>
-                    <div className="text-3xl font-semibold text-gray-800 mt-2 print:text-[16px] print:mt-1 tabular-nums">{summary.occupancy_rate || 0}%</div>
-                </div>
+        <div className="w-full space-y-5 pt-2">
+            {/* ─── TITLE BAR ───────────────────────────────────────────────── */}
+            <div className="px-1">
+                <h1 className="text-xl font-bold text-slate-900 mb-1">
+                    Occupancy Reports
+                </h1>
+                <p className="text-xs text-slate-500">
+                    {dateRangeText} · Generated{" "}
+                    {new Date().toLocaleString("en-PH")}
+                </p>
             </div>
 
-            {/* Room Status summary */}
-            <div className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm print:shadow-none print:border print:border-gray-300 print:bg-white print:p-2 print:page-break-inside-avoid">
-                <h3 className="text-[14px] font-semibold text-gray-800 mb-3 print:text-[11px] print:mb-1">Room Status</h3>
-                <div className="grid gap-2 md:grid-cols-3 print:grid-cols-3">
+            {/* ─── SUMMARY CARDS ───────────────────────────────────────────── */}
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                {initialLoading
+                    ? Array.from({ length: 4 }).map((_, i) => (
+                          <Skeleton
+                              key={i}
+                              className="h-[90px] rounded-xl bg-slate-200"
+                          />
+                      ))
+                    : summaryCards.map((card, i) => (
+                          <StatCard
+                              key={card.label}
+                              icon={card.icon}
+                              tone={card.tone}
+                              label={card.label}
+                              value={card.value}
+                              sub={card.sub}
+                              className={
+                                  i === summaryCards.length - 1
+                                      ? "col-span-2 md:col-span-1"
+                                      : ""
+                              }
+                          />
+                      ))}
+            </div>
+
+            {/* ─── ROOM STATUS SUMMARY ─────────────────────────────────────── */}
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                <h3 className="mb-3 text-sm font-bold uppercase tracking-wide text-slate-900">
+                    Room Status
+                </h3>
+                <div className="grid gap-3 md:grid-cols-3">
                     {summary.room_status && summary.room_status.length > 0 ? (
                         summary.room_status.map((status: any) => (
-                            <div key={status.name} className="flex justify-between items-center border-b border-gray-100 pb-1.5 print:pb-0.5">
-                                <div className="flex items-center gap-1.5">
-                                    <div className="w-2 h-2 rounded-full" style={{ backgroundColor: getStatusColor(status.name) }} />
-                                    <span className="text-[12.5px] text-gray-600 print:text-[10px]">{status.name}</span>
+                            <div
+                                key={status.name}
+                                className="flex items-center justify-between border-b border-slate-100 pb-1.5"
+                            >
+                                <div className="flex items-center gap-2">
+                                    <div
+                                        className="size-2.5 rounded-full"
+                                        style={{
+                                            backgroundColor: getStatusColor(
+                                                status.name,
+                                            ),
+                                        }}
+                                    />
+                                    <span className="text-xs font-medium text-slate-600">
+                                        {status.name}
+                                    </span>
                                 </div>
-                                <span className="text-[12.5px] text-gray-800 print:text-[10px] tabular-nums">{status.value || 0}</span>
+                                <span className="text-xs font-bold tabular-nums text-slate-900">
+                                    {status.value || 0}
+                                </span>
                             </div>
                         ))
                     ) : (
-                        <div className="text-center text-gray-400 py-2 text-[12px] col-span-3 print:text-[10px] print:py-1">No room data available</div>
+                        <div className="col-span-3 py-2 text-center text-xs text-slate-400">
+                            No room data available
+                        </div>
                     )}
                 </div>
             </div>
 
-            {/* Room Details Table */}
-            <div className="bg-white border border-gray-200 rounded-lg shadow-sm print:shadow-none print:border print:border-gray-300 print:bg-white print:page-break-inside-avoid flex flex-col">
-                <div className="px-4 py-3 border-b border-gray-200 print:px-2 print:py-1">
-                    <h3 className="text-[14px] font-semibold text-gray-800 print:text-[11px]">Room Details</h3>
+            {/* ─── ROOM DETAILS CARD ───────────────────────────────────────── */}
+            <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                {/* BANNER */}
+                <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-slate-50/60 px-4 py-3">
+                    <div className="min-w-0 flex-1">
+                        <h2 className="text-sm font-bold uppercase tracking-wide text-slate-900">
+                            Room Details
+                        </h2>
+                        <p className="truncate text-xs text-slate-500">
+                            List of all rooms and their current occupancy status
+                        </p>
+                    </div>
+                    <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold tabular-nums text-emerald-700">
+                        {totalRecords} record(s)
+                    </span>
                 </div>
 
-                <div className="overflow-x-auto flex-1">
-                    <table className="w-full text-[12.5px] print:text-[10px]">
-                        <thead className="bg-gray-50 text-gray-600">
-                            <tr>
-                                <th className="px-4 py-2 text-left font-medium print:px-2 print:py-1 whitespace-nowrap">Date</th>
-                                <th className="px-4 py-2 text-left font-medium print:px-2 print:py-1">Room</th>
-                                <th className="px-4 py-2 text-left font-medium print:px-2 print:py-1">Type</th>
-                                <th className="px-4 py-2 text-left font-medium print:px-2 print:py-1">Status</th>
-                                <th className="px-4 py-2 text-left font-medium print:px-2 print:py-1">Guest</th>
-                                <th className="px-4 py-2 text-left font-medium print:px-2 print:py-1">Check-In</th>
-                                <th className="px-4 py-2 text-left font-medium print:px-2 print:py-1">Check-Out</th>
-                                <th className="px-4 py-2 text-left font-medium print:px-2 print:py-1">Stay Type</th>
+                {/* MOBILE: card list (below md) */}
+                <div
+                    className={`space-y-2 p-3 md:hidden ${isRefreshing ? "opacity-60" : ""}`}
+                >
+                    {initialLoading ? (
+                        Array.from({ length: 3 }).map((_, i) => (
+                            <Skeleton
+                                key={i}
+                                className="h-28 w-full rounded-xl bg-slate-200"
+                            />
+                        ))
+                    ) : rooms.length === 0 ? (
+                        <div className="py-12 text-center">
+                            <p className="text-xs font-semibold text-slate-600">
+                                No rooms available.
+                            </p>
+                        </div>
+                    ) : (
+                        rooms.map((row) => (
+                            <div
+                                key={`${row.date}-${row.id}`}
+                                className="rounded-xl border border-slate-100 bg-slate-50/60 p-3"
+                            >
+                                <div className="flex items-start justify-between gap-2">
+                                    <div className="min-w-0">
+                                        <p className="text-xs font-semibold text-slate-900">
+                                            Room {row.room_number}
+                                        </p>
+                                        <p className="truncate text-[11px] text-slate-500">
+                                            {typeof row.room_type ===
+                                                "object" &&
+                                            row.room_type !== null
+                                                ? row.room_type.type_name || "—"
+                                                : row.room_type || "—"}
+                                        </p>
+                                    </div>
+                                    <div className="shrink-0">
+                                        <StatusBadge
+                                            status={row.display_status}
+                                        />
+                                    </div>
+                                </div>
+
+                                <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
+                                    <div>
+                                        <dt className="text-slate-400">Date</dt>
+                                        <dd className="text-slate-700">
+                                            {formatDate(row.date)}
+                                        </dd>
+                                    </div>
+
+                                    <div className="col-span-2">
+                                        <dt className="text-slate-400">
+                                            Guest
+                                        </dt>
+                                        <dd className="font-semibold text-slate-800">
+                                            {row.guest_name || "—"}
+                                        </dd>
+                                    </div>
+                                    <div>
+                                        <dt className="text-slate-400">
+                                            Stay Type
+                                        </dt>
+                                        <dd className="text-slate-700">
+                                            {row.display_stay_type
+                                                ? row.display_stay_type ===
+                                                  "short_stay"
+                                                    ? "Short stay"
+                                                    : "Overnight"
+                                                : "—"}
+                                        </dd>
+                                    </div>
+                                    <div>
+                                        <dt className="text-slate-400">
+                                            Check-In
+                                        </dt>
+                                        <dd className="text-slate-700">
+                                            {formatDate(row.display_check_in)}
+                                        </dd>
+                                    </div>
+                                    <div>
+                                        <dt className="text-slate-400">
+                                            Check-Out
+                                        </dt>
+                                        <dd className="text-slate-700">
+                                            {formatDate(row.display_check_out)}
+                                        </dd>
+                                    </div>
+                                </dl>
+                            </div>
+                        ))
+                    )}
+                </div>
+
+                {/* DESKTOP / TABLET: compact table (md and up) — NO HORIZONTAL SCROLL */}
+                <div className="hidden md:block">
+                    <table className="w-full table-fixed text-xs">
+                        <colgroup>
+                            <col className="w-[10%]" />
+                            <col className="w-[9%]" />
+                            <col className="w-[12%]" />
+                            <col className="w-[19%]" />
+                            <col className="w-[12%]" />
+                            <col className="w-[12%]" />
+                            <col className="w-[13%]" />
+                            <col className="w-[13%]" />
+                        </colgroup>
+                        <thead className="bg-slate-100/70">
+                            <tr className="border-b border-slate-200">
+                                <th className={`${thCls} text-left`}>Date</th>
+                                <th className={`${thCls} text-left`}>Room</th>
+                                <th className={`${thCls} text-left`}>Type</th>
+                                <th className={`${thCls} text-left`}>Guest</th>
+                                <th className={`${thCls} text-left`}>Status</th>
+                                <th className={`${thCls} text-left`}>
+                                    Check-In
+                                </th>
+                                <th className={`${thCls} text-left`}>
+                                    Check-Out
+                                </th>
+                                <th className={`${thCls} text-left`}>
+                                    Stay Type
+                                </th>
                             </tr>
                         </thead>
-                        <tbody>
-                            {rooms.length > 0 ? (
-                                rooms.map((room, idx) => (
-                                    <tr key={`${room.date}-${room.id}-${idx}`} className="border-t border-gray-100 hover:bg-gray-50 print:hover:bg-transparent">
-                                        <td className="px-4 py-2 font-medium text-gray-800 print:px-2 print:py-1 whitespace-nowrap">
-                                            {formatDate(room.date)}
+                        <tbody className={isRefreshing ? "opacity-60" : ""}>
+                            {initialLoading ? (
+                                Array.from({ length: 5 }).map((_, r) => (
+                                    <tr
+                                        key={r}
+                                        className="border-b border-slate-100"
+                                    >
+                                        {Array.from({ length: 8 }).map(
+                                            (_, c) => (
+                                                <td key={c} className={tdCls}>
+                                                    <Skeleton className="h-4 w-full bg-slate-200" />
+                                                </td>
+                                            ),
+                                        )}
+                                    </tr>
+                                ))
+                            ) : rooms.length === 0 ? (
+                                <tr>
+                                    <td colSpan={8}>
+                                        <div className="py-16 text-center">
+                                            <p className="font-semibold text-slate-600">
+                                                No rooms available.
+                                            </p>
+                                        </div>
+                                    </td>
+                                </tr>
+                            ) : (
+                                rooms.map((row, idx) => (
+                                    <tr
+                                        key={`${row.date}-${row.id}-${idx}`}
+                                        className="border-b border-slate-100 hover:bg-emerald-50/40"
+                                    >
+                                        <td
+                                            className={`${tdCls} truncate font-medium text-slate-800`}
+                                        >
+                                            {formatDate(row.date)}
                                         </td>
-                                        <td className="px-4 py-2 font-medium text-gray-800 print:px-2 print:py-1">{room.room_number}</td>
-                                        
-                                        <td className="px-4 py-2 text-gray-600 print:px-2 print:py-1">
-                                            {typeof room.room_type === "object" && room.room_type !== null
-                                                ? room.room_type.type_name || "—"
-                                                : room.room_type || "—"}
+                                        <td
+                                            className={`${tdCls} truncate font-medium text-slate-900`}
+                                        >
+                                            {row.room_number}
+                                        </td>
+                                        <td
+                                            className={`${tdCls} truncate text-slate-600`}
+                                        >
+                                            {typeof row.room_type ===
+                                                "object" &&
+                                            row.room_type !== null
+                                                ? row.room_type.type_name || "—"
+                                                : row.room_type || "—"}
                                         </td>
 
-                                        <td className="px-4 py-2 print:px-2 print:py-1">
-                                            <span className={`inline-block px-2 py-0.5 rounded border text-[11px] capitalize print:text-[9px] ${statusBadgeClass(room.display_status)}`}>
-                                                {room.display_status || "—"}
-                                            </span>
+                                        <td
+                                            className={`${tdCls} truncate font-medium text-slate-800`}
+                                        >
+                                            {row.guest_name || "—"}
                                         </td>
-                                        
-                                        <td className="px-4 py-2 text-gray-600 print:px-2 print:py-1">
-                                            {room.guest_name && room.guest_name !== "—" 
-                                                ? (isPrintPreview && !includeGuestNames ? "••••" : room.guest_name) 
+                                        <td className={tdCls}>
+                                            <StatusBadge
+                                                status={row.display_status}
+                                            />
+                                        </td>
+                                        <td
+                                            className={`${tdCls} truncate tabular-nums text-slate-600`}
+                                        >
+                                            {formatDate(row.display_check_in)}
+                                        </td>
+                                        <td
+                                            className={`${tdCls} truncate tabular-nums text-slate-600`}
+                                        >
+                                            {formatDate(row.display_check_out)}
+                                        </td>
+                                        <td
+                                            className={`${tdCls} truncate capitalize text-slate-600`}
+                                        >
+                                            {row.display_stay_type
+                                                ? row.display_stay_type ===
+                                                  "short_stay"
+                                                    ? "Short stay"
+                                                    : "Overnight"
                                                 : "—"}
-                                        </td>
-                                        
-                                        <td className="px-4 py-2 text-gray-600 tabular-nums print:px-2 print:py-1">
-                                            {formatDate(room.display_check_in)}
-                                        </td>
-                                        
-                                        <td className="px-4 py-2 text-gray-600 tabular-nums print:px-2 print:py-1">
-                                            {formatDate(room.display_check_out)}
-                                        </td>
-                                        
-                                        <td className="px-4 py-2 text-gray-600 capitalize print:px-2 print:py-1">
-                                            {room.display_stay_type ? (room.display_stay_type === "short_stay" ? "Short stay" : "Overnight") : "—"}
                                         </td>
                                     </tr>
                                 ))
-                            ) : (
-                                <tr>
-                                    <td colSpan={8} className="px-4 py-6 text-center text-gray-400 print:py-3">No rooms available.</td>
-                                </tr>
                             )}
                         </tbody>
                     </table>
                 </div>
 
-                {/* PAGINATION AS FOOTER */}
-                {!isPrintPreview && paginatedRooms.last_page > 1 && (
-                    <div className="px-4 py-3 border-t border-gray-200 bg-gray-50 print:hidden rounded-b-lg">
-                        <Pagination
-                            currentPage={paginatedRooms.current_page}
-                            lastPage={paginatedRooms.last_page}
-                            total={paginatedRooms.total}
-                            perPage={paginatedRooms.per_page}
-                            onPageChange={setPage}
-                            onPerPageChange={(v) => { setPerPage(v); setPage(1); }}
-                        />
+                {/* FOOTER PAGINATION */}
+                {!isPrintPreview && totalRecords > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/40 px-4 py-3">
+                        <p className="text-xs text-slate-500">
+                            Showing{" "}
+                            <span className="font-semibold text-slate-700">
+                                {from}
+                            </span>
+                            –
+                            <span className="font-semibold text-slate-700">
+                                {to}
+                            </span>{" "}
+                            of{" "}
+                            <span className="font-semibold text-slate-700">
+                                {totalRecords}
+                            </span>{" "}
+                            records · Page{" "}
+                            <span className="font-semibold text-slate-700">
+                                {currentPage}
+                            </span>{" "}
+                            of{" "}
+                            <span className="font-semibold text-slate-700">
+                                {lastPage}
+                            </span>
+                        </p>
+
+                        <div className="flex items-center gap-2">
+                            <Select
+                                value={String(perPage)}
+                                onValueChange={handlePerPageChange}
+                            >
+                                <SelectTrigger className={selectTriggerCls}>
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent className={selectContentCls}>
+                                    {PER_PAGE_OPTIONS.map((n) => (
+                                        <SelectItem
+                                            key={n}
+                                            value={n}
+                                            className={selectItemCls}
+                                        >
+                                            {n} / page
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    setPage((p) => Math.max(1, p - 1))
+                                }
+                                disabled={currentPage <= 1}
+                                className={pageBtnCls}
+                            >
+                                <ChevronLeft className="size-3.5" />
+                                Prev
+                            </button>
+                            <span className="flex h-8 min-w-8 items-center justify-center rounded-lg bg-emerald-600 px-2 text-xs font-semibold tabular-nums text-white">
+                                {currentPage}
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    setPage((p) => Math.min(lastPage, p + 1))
+                                }
+                                disabled={currentPage >= lastPage}
+                                className={pageBtnCls}
+                            >
+                                Next
+                                <ChevronRight className="size-3.5" />
+                            </button>
+                        </div>
                     </div>
                 )}
             </div>

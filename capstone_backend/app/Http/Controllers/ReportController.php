@@ -11,6 +11,7 @@ use App\Models\CashTransaction;
 use App\Models\WalkInGuest;
 use App\Models\RoomIncident;
 use App\Models\Review;
+use App\Models\CleaningLog;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
@@ -996,10 +997,11 @@ class ReportController extends Controller
 
     public function occupancy(Request $request)
     {
-        $start = $request->start_date;
-        $end   = $request->end_date;
-        $page  = (int) ($request->page ?? 1);
+        $start   = $request->start_date;
+        $end     = $request->end_date;
+        $page    = (int) ($request->page ?? 1);
         $perPage = (int) ($request->per_page ?? 50);
+        $perPage = max(1, min($perPage, 5000));
 
         $rangeStart = $start ? Carbon::parse($start)->startOfDay() : Carbon::today()->startOfDay();
         $rangeEnd   = $end   ? Carbon::parse($end)->endOfDay()     : Carbon::today()->endOfDay();
@@ -1161,32 +1163,114 @@ class ReportController extends Controller
 
     public function housekeeping(Request $request)
     {
-        $start = $request->start_date;
-        $end   = $request->end_date;
+        $perPage = (int) ($request->per_page ?? 50);
+        $perPage = max(1, min($perPage, 5000));
+        $start   = $request->start_date;
+        $end     = $request->end_date;
+        $page    = (int) ($request->page ?? 1);
 
-        // Current live statuses (always returned, historical not modelled yet)
+        [$rangeStart, $rangeEnd] = $this->range($start, $end);
+
+        // ── Current live room status counts ──
         $counts = Room::whereNull('deleted_at')
             ->selectRaw('status, COUNT(*) as count')
             ->groupBy('status')
             ->pluck('count', 'status');
 
-        $housekeepingData = [
-            'total_preparing_rooms' => (int) ($counts['preparing'] ?? 0),
-            'total_ongoing_rooms'   => (int) ($counts['ongoing']   ?? 0),
-            'total_available_rooms' => (int) ($counts['available'] ?? 0),
-            'total_reserved_rooms'  => (int) ($counts['reserved']  ?? 0),
-            'total_occupied_rooms'  => (int) ($counts['occupied']  ?? 0),
-            'total_maintenance_rooms' => (int) ($counts['maintenance'] ?? 0),
+        $summary = [
+            'total_preparing_rooms'  => (int) ($counts['preparing'] ?? 0),
+            'total_ongoing_rooms'    => (int) ($counts['ongoing']   ?? 0),
+            'total_available_rooms'  => (int) ($counts['available'] ?? 0),
+            'total_reserved_rooms'   => (int) ($counts['reserved']  ?? 0),
+            'total_occupied_rooms'   => (int) ($counts['occupied']  ?? 0),
+            'total_maintenance_rooms'=> (int) ($counts['maintenance'] ?? 0),
         ];
 
-        // Date filters accepted for API compatibility; current schema does
-        // not store per-date housekeeping history, so no filter is applied.
-        // (Left intentionally unchanged so the frontend still works.)
-        if ($start && $end) {
-            // Reserved for a future housekeeping history table.
-        }
+        // ── Table data: Cleaning Logs with room, housekeeper, incidents ──
+        $logsQuery = CleaningLog::with([
+            'room.roomType',
+            'housekeeper:id,first_name,last_name',
+            'incidents' => function ($q) {
+                $q->with(['resolvedBy:id,first_name,last_name,role']);
+            },
+        ]);
 
-        return response()->json($housekeepingData);
+        // Date range filter on started_at
+        if ($rangeStart) $logsQuery->where('started_at', '>=', $rangeStart);
+        if ($rangeEnd)   $logsQuery->where('started_at', '<=', $rangeEnd);
+
+        $logsQuery->orderByDesc('started_at');
+
+        $paginated = $logsQuery->paginate($perPage, ['*'], 'page', $page);
+
+        $logs = $paginated->getCollection()->map(function ($log) {
+            $incidents = $log->incidents;
+
+            // Determine overall damage status
+            $hasDamage = $incidents->contains('report_type', 'damaged');
+
+            // Latest incident for summary
+            $latestIncident = $incidents->sortByDesc('reported_at')->first();
+
+            // Count by status
+            $pendingCount   = $incidents->where('status', 'pending')->count();
+            $repairingCount = $incidents->where('status', 'repairing')->count();
+            $resolvedCount  = $incidents->where('status', 'resolved')->count();
+
+            return [
+                'id'              => $log->id,
+                'room_number'     => $log->room?->room_number,
+                'room_type'       => $log->room?->roomType?->type_name,
+                'housekeeper_name'=> $log->housekeeper
+                    ? trim($log->housekeeper->first_name . ' ' . $log->housekeeper->last_name)
+                    : null,
+                'started_at'      => $log->started_at,
+                'completed_at'    => $log->completed_at,
+                'duration_minutes'=> $log->completed_at && $log->started_at
+                    ? (int) $log->started_at->diffInMinutes($log->completed_at)
+                    : null,
+                'booking_id'      => $log->booking_id,
+                'has_damage'      => $hasDamage,
+                'incident_count'  => $incidents->count(),
+                'pending_count'   => $pendingCount,
+                'repairing_count' => $repairingCount,
+                'resolved_count'  => $resolvedCount,
+                'damage_summary'  => $latestIncident ? [
+                    'report_type'  => $latestIncident->report_type,
+                    'note'         => $latestIncident->note,
+                    'status'       => $latestIncident->status,
+                    'damage_cost'  => $latestIncident->damage_cost,
+                    'resolved_by'  => $latestIncident->resolvedBy
+                        ? trim($latestIncident->resolvedBy->first_name . ' ' . $latestIncident->resolvedBy->last_name)
+                        : null,
+                    'resolved_at'  => $latestIncident->resolved_at,
+                ] : null,
+                'incidents'       => $incidents->map(fn($i) => [
+                    'id'              => $i->id,
+                    'report_type'     => $i->report_type,
+                    'note'            => $i->note,
+                    'status'          => $i->status,
+                    'damage_cost'     => $i->damage_cost,
+                    'resolved_by'     => $i->resolvedBy
+                        ? trim($i->resolvedBy->first_name . ' ' . $i->resolvedBy->last_name)
+                        : null,
+                    'resolved_by_role'=> $i->resolvedBy?->role,
+                    'resolved_at'     => $i->resolved_at,
+                    'reported_at'     => $i->reported_at,
+                ])->values()->all(),
+            ];
+        });
+
+        return response()->json([
+            'summary' => $summary,
+            'cleaning_logs' => [
+                'data'         => $logs,
+                'current_page' => $paginated->currentPage(),
+                'last_page'    => $paginated->lastPage(),
+                'per_page'     => $paginated->perPage(),
+                'total'        => $paginated->total(),
+            ],
+        ]);
     }
 
     /* ===================================================================== */
@@ -1196,19 +1280,129 @@ class ReportController extends Controller
 
     public function maintenance(Request $request)
     {
-        $start = $request->start_date;
-        $end   = $request->end_date;
+        $perPage = (int) ($request->per_page ?? 50);
+        $perPage = max(1, min($perPage, 5000));
+        $start   = $request->start_date;
+        $end     = $request->end_date;
+        $page    = (int) ($request->page ?? 1);
 
-        $maintenanceData = [
-            'total_maintenance_rooms' => Room::whereNull('deleted_at')
-                ->where('status', 'maintenance')
-                ->count(),
+        [$rangeStart, $rangeEnd] = $this->range($start, $end);
+
+        // ── Summary counts ──
+        $maintenanceRoomCount = Room::whereNull('deleted_at')
+            ->where('status', 'maintenance')
+            ->count();
+
+        $incidentCounts = RoomIncident::whereIn('report_type', ['damaged', 'lost', 'found'])
+            ->selectRaw('report_type, status, COUNT(*) as c')
+            ->groupBy('report_type', 'status')
+            ->get();
+
+        $summary = [
+            'total_maintenance_rooms' => $maintenanceRoomCount,
+            'total_incidents'         => $incidentCounts->sum('c'),
+            'pending_incidents'       => $incidentCounts->where('status', 'pending')->sum('c'),
+            'repairing_incidents'     => $incidentCounts->where('status', 'repairing')->sum('c'),
+            'resolved_incidents'      => $incidentCounts->where('status', 'resolved')->sum('c'),
         ];
 
-        if ($start && $end) {
-            // Reserved for a future maintenance history table.
+        // ── Table data: RoomIncidents with room, booking, cleaner, resolvedBy ──
+        $incidentsQuery = RoomIncident::with([
+            'room:id,room_number,room_type_id,status,has_damage,damage_summary',
+            'room.roomType:id,type_name',
+            'cleaner:id,first_name,last_name,role',
+            'resolvedBy:id,first_name,last_name,role',
+            'booking:id,booking_reference,user_id,walk_in_guest_id,booking_type',
+            'booking.user:id,first_name,last_name',
+            'booking.walkInGuest:id,first_name,last_name',
+            'payment.receiver:id,first_name,last_name',
+        ]);
+
+        if ($rangeStart) $incidentsQuery->where('reported_at', '>=', $rangeStart);
+        if ($rangeEnd)   $incidentsQuery->where('reported_at', '<=', $rangeEnd);
+
+        // Optional filters
+        if ($request->status && in_array($request->status, ['pending', 'repairing', 'resolved'])) {
+            $incidentsQuery->where('status', $request->status);
+        }
+        if ($request->report_type && in_array($request->report_type, ['damaged', 'lost', 'found'])) {
+            $incidentsQuery->where('report_type', $request->report_type);
+        }
+        if ($request->search) {
+            $search = $request->search;
+            $incidentsQuery->where(function ($q) use ($search) {
+                $q->where('note', 'LIKE', "%{$search}%")
+                    ->orWhereHas('room', fn($r) => $r->where('room_number', 'LIKE', "%{$search}%"))
+                    ->orWhereHas('booking', fn($b) => $b->where('booking_reference', 'LIKE', "%{$search}%"));
+            });
         }
 
-        return response()->json($maintenanceData);
+        $incidentsQuery->orderByDesc('reported_at');
+
+        $paginated = $incidentsQuery->paginate($perPage, ['*'], 'page', $page);
+
+        $incidents = $paginated->getCollection()->map(function ($incident) {
+            // Guest name
+            $guestName = '—';
+            if ($incident->booking) {
+                if ($incident->booking->walkInGuest) {
+                    $guestName = trim(($incident->booking->walkInGuest->first_name ?? '') . ' ' . ($incident->booking->walkInGuest->last_name ?? ''));
+                } elseif ($incident->booking->user) {
+                    $guestName = trim(($incident->booking->user->first_name ?? '') . ' ' . ($incident->booking->user->last_name ?? ''));
+                }
+            }
+
+            // Photo URLs
+            $photos = $incident->photos;
+            if (is_string($photos)) {
+                $photos = json_decode($photos, true) ?: [];
+            }
+            $photoUrls = collect($photos ?? [])
+                ->filter()
+                ->map(fn($path) => asset('storage/' . ltrim($path, '/')))
+                ->values()
+                ->all();
+
+            return [
+                'id'              => $incident->id,
+                'report_type'     => $incident->report_type,
+                'status'          => $incident->status,
+                'note'            => $incident->note,
+                'damage_cost'     => $incident->damage_cost,
+                'reported_at'     => $incident->reported_at,
+                'room_number'     => $incident->room?->room_number,
+                'room_type'       => $incident->room?->roomType?->type_name,
+                'room_status'     => $incident->room?->status,
+                'room_has_damage' => $incident->room?->has_damage,
+                'booking_reference'=> $incident->booking?->booking_reference,
+                'booking_type'    => $incident->booking?->booking_type,
+                'guest_name'      => $guestName,
+                'cleaner_name'    => $incident->cleaner
+                    ? trim($incident->cleaner->first_name . ' ' . $incident->cleaner->last_name)
+                    : null,
+                'cleaner_role'    => $incident->cleaner?->role,
+                'resolved_by'     => $incident->resolvedBy
+                    ? trim($incident->resolvedBy->first_name . ' ' . $incident->resolvedBy->last_name)
+                    : null,
+                'resolved_by_role'=> $incident->resolvedBy?->role,
+                'resolved_at'     => $incident->resolved_at,
+                'settled_at'      => $incident->settled_at,
+                'settled_via'     => $incident->settled_via,
+                'payment_status'  => $incident->payment_status,
+                'photo_urls'      => $photoUrls,
+                'photos'          => $incident->photos,
+            ];
+        });
+
+        return response()->json([
+            'summary' => $summary,
+            'incidents' => [
+                'data'         => $incidents,
+                'current_page' => $paginated->currentPage(),
+                'last_page'    => $paginated->lastPage(),
+                'per_page'     => $paginated->perPage(),
+                'total'        => $paginated->total(),
+            ],
+        ]);
     }
 }
