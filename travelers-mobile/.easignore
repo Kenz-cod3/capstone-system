@@ -1,0 +1,12 @@
+# Exclude Laravel backend
+../capstone_backend/
+
+# Exclude Git metadata
+.git/
+
+# Exclude local dependencies
+node_modules/
+
+# Exclude local environment files
+.env
+.env.*

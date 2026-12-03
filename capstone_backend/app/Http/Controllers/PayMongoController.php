@@ -641,14 +641,37 @@ class PayMongoController extends Controller
             }
         }
 
+
         if ($payment) {
+            // Generate an official receipt number if the pending payment
+            // does not have one yet.
+            $receiptNumber = $payment->receipt_number;
+
+            if (!$receiptNumber) {
+                $lastPayment = BookingPayment::whereNotNull('receipt_number')
+                    ->latest('id')
+                    ->first();
+
+                $nextNumber = $lastPayment && $lastPayment->receipt_number
+                    ? ((int) substr($lastPayment->receipt_number, -6)) + 1
+                    : 1;
+
+                $receiptNumber = 'OR-' . date('Y') . '-' .
+                    str_pad($nextNumber, 6, '0', STR_PAD_LEFT);
+            }
+
             $payment->update([
                 'shift_id'        => $payment->shift_id ?? $shift?->id,
+                'receipt_number'  => $receiptNumber,
                 'amount'          => $amount,
                 'payment_method'  => $paymentMethod,
                 'payment_status'  => 'paid',
-                'gcash_reference' => $paymentMethod === 'gcash' ? $paymentReference : $payment->gcash_reference,
-                'bank_reference'  => in_array($paymentMethod, ['bank', 'qrph']) ? $paymentReference : $payment->bank_reference,
+                'gcash_reference' => $paymentMethod === 'gcash'
+                    ? $paymentReference
+                    : $payment->gcash_reference,
+                'bank_reference'  => in_array($paymentMethod, ['bank', 'qrph'])
+                    ? $paymentReference
+                    : $payment->bank_reference,
                 'payment_date'    => now(),
             ]);
         } else {
@@ -728,9 +751,9 @@ class PayMongoController extends Controller
             $shift->update([
                 'expected_cash' => $shift->starting_cash + $payments + $payIn - $payOut
                     - BookingPayment::where('shift_id', $shift->id)
-                        ->where('payment_status', 'refunded')
-                        ->where('payment_method', 'cash')
-                        ->sum('amount'),
+                    ->where('payment_status', 'refunded')
+                    ->where('payment_method', 'cash')
+                    ->sum('amount'),
             ]);
         }
 
