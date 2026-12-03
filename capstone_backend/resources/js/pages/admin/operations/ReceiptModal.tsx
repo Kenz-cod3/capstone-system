@@ -347,6 +347,19 @@ function ReceiptPaper({
                 </>
             )}
 
+            {/* Previous damage fee (auto-added to this booking) */}
+            {Number(receipt?.booking?.damage_fee || 0) > 0 && (
+                <>
+                    <div style={dividerStyle} />
+                    <div style={sectionTitleStyle}>Previous damage fee</div>
+                    <Row
+                        label="Damage fee"
+                        value={peso(Number(receipt.booking.damage_fee))}
+                        strong
+                    />
+                </>
+            )}
+
             <div style={dividerStyle} />
 
             <div

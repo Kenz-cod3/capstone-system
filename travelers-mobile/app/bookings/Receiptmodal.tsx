@@ -7,11 +7,15 @@ import {
   Modal,
   Dimensions,
   ActivityIndicator,
+  Alert,
 } from "react-native";
 import { BlurView } from "expo-blur";
 import { useEffect, useState } from "react";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
+import * as Print from "expo-print";
+import * as Sharing from "expo-sharing";
+import * as FileSystem from "expo-file-system/legacy";
 
 import api from "@/services/api";
 
@@ -31,6 +35,7 @@ type ReceiptData = {
   receiver?: { first_name: string; last_name: string } | null;
   booking?: {
     booking_reference?: string;
+    damage_fee?: number | string | null;
 
     booked_rooms?: {
       subtotal: number | string;
@@ -67,6 +72,7 @@ export default function ReceiptModal({
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
+  const [downloading, setDownloading] = useState(false);
 
   useEffect(() => {
     if (visible && bookingId) {
@@ -173,6 +179,174 @@ export default function ReceiptModal({
   const refLabel = receipt ? getReferenceLabel(receipt.payment_method) : null;
   const refValue = receipt ? getReferenceValue(receipt) : null;
 
+  /* ---------------------------------------------------------- */
+  /* PDF                                                         */
+  /* ---------------------------------------------------------- */
+  const esc = (v: any) =>
+    String(v ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+
+  const pdfRow = (label: string, value: string) =>
+    `<tr><td class="l">${esc(label)}</td><td class="v">${esc(value)}</td></tr>`;
+
+  const buildReceiptHtml = (r: ReceiptData) => {
+    const rooms = r.booking?.booked_rooms ?? [];
+    const damageFee = Number(r.booking?.damage_fee || 0);
+
+    const roomsHtml = rooms
+      .map((room) => {
+        const addons = (room.booking_add_ons ?? [])
+          .map((a) =>
+            pdfRow(
+              `${a.add_on?.add_on_name || "Add-on"} x${a.quantity ?? 1}`,
+              formatCurrency(a.subtotal ?? 0),
+            ),
+          )
+          .join("");
+
+        return `
+          <div class="room">
+            <table>
+              ${pdfRow("Room Number", room.room?.room_number || "-")}
+              ${pdfRow("Room Type", room.room?.room_type?.type_name || "-")}
+              ${pdfRow(
+                "Stay Type",
+                room.stay_type === "short_stay" ? "Short Time" : "Overnight",
+              )}
+              ${pdfRow("Check-in", formatStayDate(room.check_in_date))}
+              ${pdfRow("Check-out", formatStayDate(room.check_out_date))}
+              ${pdfRow("Room Charge", formatCurrency(room.subtotal))}
+              ${addons}
+            </table>
+          </div>`;
+      })
+      .join("");
+
+    return `
+      <html>
+        <head>
+          <meta charset="utf-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1" />
+          <style>
+            body { font-family: Georgia, serif; color: #141414; padding: 32px; }
+            .eyebrow { color: #c9a96e; font-size: 11px; letter-spacing: 4px;
+                       text-transform: uppercase; text-align: center; }
+            h1 { color: #0d2e1f; font-size: 26px; text-align: center; margin: 6px 0 24px; }
+            table { width: 100%; border-collapse: collapse; }
+            td { padding: 5px 0; font-size: 13px; }
+            td.l { color: #8a8a8a; }
+            td.v { text-align: right; }
+            .section { border-top: 1px dashed #b8c4bd; padding-top: 14px; margin-top: 14px; }
+            .section-title { color: #8a8a8a; font-size: 11px; letter-spacing: 3px;
+                             text-transform: uppercase; margin-bottom: 8px; }
+            .room { padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid #e5e7e5; }
+            .room:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
+            .total { display: flex; justify-content: space-between; align-items: center; }
+            .total .label { font-size: 14px; letter-spacing: 3px; text-transform: uppercase; }
+            .total .amount { font-size: 26px; color: #1a4a35; }
+            .thanks { text-align: center; color: #8a8a8a; font-size: 12px; margin-top: 32px; }
+          </style>
+        </head>
+        <body>
+          <div class="eyebrow">Official Receipt</div>
+          <h1>Lynn Ennia Travelers Inn</h1>
+
+          <table>
+            ${pdfRow("Receipt No.", r.receipt_number || "-")}
+            ${pdfRow("Booking Ref.", r.booking?.booking_reference || "-")}
+            ${pdfRow("Date", formatDate(r.payment_date))}
+            ${pdfRow("Payment Method", paymentMethodLabel(r.payment_method))}
+            ${
+              getReferenceLabel(r.payment_method) && getReferenceValue(r)
+                ? pdfRow(
+                    getReferenceLabel(r.payment_method)!,
+                    getReferenceValue(r)!,
+                  )
+                : ""
+            }
+            ${
+              r.receiver
+                ? pdfRow(
+                    "Received By",
+                    `${r.receiver.first_name} ${r.receiver.last_name}`,
+                  )
+                : ""
+            }
+          </table>
+
+          ${
+            rooms.length > 0
+              ? `<div class="section">
+                   <div class="section-title">Room Charges</div>
+                   ${roomsHtml}
+                 </div>`
+              : ""
+          }
+
+          ${
+            damageFee > 0
+              ? `<div class="section">
+                   <div class="section-title">Other Charges</div>
+                   <table>${pdfRow("Unpaid Damage Fee", formatCurrency(damageFee))}</table>
+                 </div>`
+              : ""
+          }
+
+          <div class="section total">
+            <span class="label">Total Amount</span>
+            <span class="amount">${esc(formatCurrency(r.amount))}</span>
+          </div>
+
+          <div class="thanks">Thank you for staying with us.</div>
+        </body>
+      </html>`;
+  };
+
+  const downloadPdf = async () => {
+    if (!receipt || downloading) return;
+
+    try {
+      setDownloading(true);
+
+      const { uri } = await Print.printToFileAsync({
+        html: buildReceiptHtml(receipt),
+      });
+
+      // give the file a readable name (falls back to the original uri)
+      let finalUri = uri;
+      try {
+        const name = `Receipt-${receipt.receipt_number || bookingId}.pdf`.replace(
+          /[^\w.-]/g,
+          "_",
+        );
+        const dest = `${FileSystem.cacheDirectory}${name}`;
+        await FileSystem.deleteAsync(dest, { idempotent: true });
+        await FileSystem.moveAsync({ from: uri, to: dest });
+        finalUri = dest;
+      } catch (e) {
+        console.log("rename pdf error:", e);
+      }
+
+      if (!(await Sharing.isAvailableAsync())) {
+        Alert.alert("Unavailable", "Saving files is not supported on this device.");
+        return;
+      }
+
+      await Sharing.shareAsync(finalUri, {
+        mimeType: "application/pdf",
+        dialogTitle: "Save receipt",
+        UTI: "com.adobe.pdf",
+      });
+    } catch (e) {
+      console.log("download pdf error:", e);
+      Alert.alert("Error", "Failed to create the PDF. Please try again.");
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   return (
     <Modal
       visible={visible}
@@ -221,6 +395,33 @@ export default function ReceiptModal({
 
           {/* Header — plain, no gradient */}
           <View className="pt-4 pb-5 px-6 items-center">
+            {/* Download PDF */}
+            {!loading && !error && !!receipt && (
+              <TouchableOpacity
+                onPress={downloadPdf}
+                disabled={downloading}
+                activeOpacity={0.8}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                style={{
+                  position: "absolute",
+                  top: 6,
+                  right: 16,
+                  width: 38,
+                  height: 38,
+                  borderRadius: 19,
+                  backgroundColor: "rgba(26,74,53,0.08)",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  zIndex: 10,
+                }}
+              >
+                {downloading ? (
+                  <ActivityIndicator size="small" color="#1a4a35" />
+                ) : (
+                  <Ionicons name="download-outline" size={20} color="#1a4a35" />
+                )}
+              </TouchableOpacity>
+            )}
             <Text className="text-[#c9a96e] text-[10px] tracking-[4px] uppercase mb-1 text-center">
               Official Receipt
             </Text>
@@ -296,7 +497,11 @@ export default function ReceiptModal({
                     {receipt.booking.booked_rooms.map((room, index) => (
                       <View
                         key={index}
-                        className="mb-4 pb-3 border-b border-[#1a4a35]/10"
+                        className={
+                          index < receipt.booking!.booked_rooms!.length - 1
+                            ? "mb-4 pb-3 border-b border-[#1a4a35]/10"
+                            : ""
+                        }
                       >
                         <ReceiptRow
                           label="Room Number"
@@ -352,6 +557,20 @@ export default function ReceiptModal({
                     ))}
                   </View>
                 )}
+
+              {/* Damage fee (charged together with this booking) */}
+              {Number(receipt.booking?.damage_fee || 0) > 0 && (
+                <View className="border-b border-dashed border-[#1a4a35]/20 pb-4 mb-4">
+                  <Text className="text-[#8a8a8a] text-[11px] tracking-widest uppercase mb-2">
+                    Other Charges
+                  </Text>
+
+                  <ReceiptRow
+                    label="Unpaid Damage Fee"
+                    value={formatCurrency(receipt.booking?.damage_fee ?? 0)}
+                  />
+                </View>
+              )}
 
               {/* Total */}
               <View className="flex-row justify-between items-center mb-2">

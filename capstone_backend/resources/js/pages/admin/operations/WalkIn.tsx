@@ -189,6 +189,7 @@ interface GuestIncident {
     id: number;
     note: string | null;
     damage_cost: string | number | null;
+    charged_booking_id?: number | null;
     reported_at: string | null;
     room: { id: number; room_number: string } | null;
     booking: { id: number; booking_reference: string } | null;
@@ -1731,8 +1732,16 @@ function WalkInContent() {
             params: { walk_in_guest_id: selectedGuest.id },
         })
             .then((res) => {
-                if (!cancelled)
-                    setGuestIncidents(Array.isArray(res.data) ? res.data : []);
+                if (!cancelled) {
+                    // Only incidents that are not yet charged to another
+                    // booking — same rule the backend uses when auto-adding.
+                    const list = Array.isArray(res.data) ? res.data : [];
+                    setGuestIncidents(
+                        list.filter(
+                            (inc: GuestIncident) => !inc.charged_booking_id,
+                        ),
+                    );
+                }
             })
             .catch(() => {
                 if (!cancelled) setGuestIncidents([]);
@@ -2543,8 +2552,8 @@ function WalkInContent() {
                 })),
             }));
 
-            const totalAmount = calculateTotal();
-
+            // `totalAmount` includes any previous damage fee auto-added
+            // to this walk-in booking.
             const payload: Record<string, unknown> = {
                 guest_id: selectedGuest.id,
                 bookings: bookingsData,
@@ -2631,7 +2640,7 @@ function WalkInContent() {
     const settleIncident = (inc: GuestIncident) => {
         modal.confirm({
             title: "Receive cash payment?",
-            content: `Confirm lang kung natanggap mo na ang ${formatPeso(Number(inc.damage_cost) || 0)} in cash mula sa guest.`,
+            content: `Confirm that you have received ${formatPeso(Number(inc.damage_cost) || 0)} in cash from the guest.`,
             okText: "Yes, cash received",
             cancelText: "Cancel",
             onOk: async () => {
@@ -2677,7 +2686,7 @@ function WalkInContent() {
         {} as Record<string, Room[]>,
     );
 
-    const totalAmount = calculateTotal();
+    const roomsAddOnsTotal = calculateTotal();
 
     const unpaidDamageTotal = guestIncidents.reduce(
         (sum, i) => sum + (Number(i.damage_cost) || 0),
@@ -2685,6 +2694,10 @@ function WalkInContent() {
     );
 
     const hasUnsettledDamage = guestIncidents.length > 0;
+
+    // Previous damage charges are auto-added to this walk-in booking.
+    const totalAmount =
+        roomsAddOnsTotal + (hasUnsettledDamage ? unpaidDamageTotal : 0);
 
     const splitLegsTotal =
         (Number(splitCashAmount) || 0) + (Number(splitQrphAmount) || 0);
@@ -2699,7 +2712,6 @@ function WalkInContent() {
 
     const completeDisabled =
         viewOnly ||
-        hasUnsettledDamage ||
         selectedRoomsDetails.length === 0 ||
         !selectedGuest ||
         qrInFlight ||
@@ -2937,8 +2949,8 @@ function WalkInContent() {
                                                 }}
                                             >
                                                 <AlertTriangle size={16} />
-                                                May unsettled damage ang guest
-                                                na ito
+                                                This guest has previous damage
+                                                charges
                                             </div>
                                             {unpaidDamageTotal > 0 && (
                                                 <span
@@ -3044,9 +3056,9 @@ function WalkInContent() {
                                                 color: T.warn,
                                             }}
                                         >
-                                            Hindi makakapili ng room ang guest
-                                            hangga't hindi nababayaran ang
-                                            damage.
+                                            This will be added automatically to
+                                            the new booking total. You can also
+                                            settle it now if you prefer.
                                             <div
                                                 style={{
                                                     marginTop: 10,
@@ -3130,7 +3142,7 @@ function WalkInContent() {
                                 )}
 
                                 {/* ── Add Room ── */}
-                                {selectedGuest && !hasUnsettledDamage && (
+                                {selectedGuest && (
                                     <div
                                         style={{
                                             background: T.white,
@@ -4195,6 +4207,31 @@ function WalkInContent() {
                                                 padding: "16px 20px 20px",
                                             }}
                                         >
+                                            {hasUnsettledDamage &&
+                                                unpaidDamageTotal > 0 && (
+                                                    <div
+                                                        style={{
+                                                            display: "flex",
+                                                            justifyContent:
+                                                                "space-between",
+                                                            alignItems:
+                                                                "baseline",
+                                                            marginBottom: 8,
+                                                            fontSize: 12,
+                                                            color: T.warn,
+                                                            fontWeight: 600,
+                                                        }}
+                                                    >
+                                                        <span>
+                                                            Previous damage fee
+                                                        </span>
+                                                        <span>
+                                                            {formatPeso(
+                                                                unpaidDamageTotal,
+                                                            )}
+                                                        </span>
+                                                    </div>
+                                                )}
                                             <div
                                                 style={{
                                                     display: "flex",
@@ -4264,25 +4301,6 @@ function WalkInContent() {
                                                         ? `Collect ${formatPeso(pendingAmount)} in cash`
                                                         : "Complete check-in"}
                                             </Button>
-
-                                            {selectedGuest &&
-                                                hasUnsettledDamage && (
-                                                    <div
-                                                        style={{
-                                                            marginTop: 10,
-                                                            textAlign: "center",
-                                                            fontSize: 11,
-                                                            color: T.danger,
-                                                            fontWeight: 600,
-                                                        }}
-                                                    >
-                                                        Settle the guest's
-                                                        damage fee first
-                                                        {unpaidDamageTotal >
-                                                            0 &&
-                                                            ` (${formatPeso(unpaidDamageTotal)})`}
-                                                    </div>
-                                                )}
 
                                             {!selectedGuest && (
                                                 <div

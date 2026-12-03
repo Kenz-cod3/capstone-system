@@ -114,14 +114,13 @@ export default function App() {
         if (!isOnline) {
             wasOffline.current = true;
         } else if (wasOffline.current) {
-            toast(
-                <span>
-                    Your internet connection was <br /> restored.
-                </span>,
-                {
-                    icon: <Wifi className="h-5 w-5 text-emerald-500" />,
-                },
-            );
+            toast("Your internet connection was restored.", {
+                icon: (
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white">
+                        <Wifi className="h-3.5 w-3.5" strokeWidth={2.5} />
+                    </span>
+                ),
+            });
             wasOffline.current = false;
         }
     }, [isOnline]);

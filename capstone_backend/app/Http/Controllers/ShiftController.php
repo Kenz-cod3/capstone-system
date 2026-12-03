@@ -26,6 +26,23 @@ class ShiftController extends Controller
         return strtolower($user->role) === 'cashier' ? 'restaurant' : 'inn';
     }
 
+    // Unique shift number. Keeps the readable SHIFT-YYYYMMDD-HHMMSS format
+    // and only appends -2, -3, ... if a shift was already opened within the
+    // same second (e.g. close then immediately open again).
+    private function generateShiftNumber(): string
+    {
+        $base = 'SHIFT-' . now()->format('Ymd-His');
+        $number = $base;
+        $suffix = 1;
+
+        while (Shift::where('shift_number', $number)->exists()) {
+            $suffix++;
+            $number = $base . '-' . $suffix;
+        }
+
+        return $number;
+    }
+
     // Cash na dapat nasa drawer ngayon: base (float_kept ng huling remit o starting cash)
     // + mga galaw pagkatapos ng remit na iyon
     private function drawerCash(Shift $shift): float
@@ -108,7 +125,7 @@ class ShiftController extends Controller
 
         // Create the shift record
         $shift = Shift::create([
-            'shift_number' => 'SHIFT-' . now()->format('Ymd-His'),
+            'shift_number' => $this->generateShiftNumber(),
             'opened_by' => $userId,
             'department' => $department,
             'starting_cash' => $startingCash,

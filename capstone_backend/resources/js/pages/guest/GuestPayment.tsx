@@ -68,6 +68,7 @@ interface ReservationDraft {
     checkOut: string;
     guests: number;
     total?: number;
+    damageFee?: number;
     phone?: string;
     stayType?: StayType;
 }
@@ -140,6 +141,9 @@ export default function GuestPayment() {
     const draftRooms: DraftRoom[] =
         bookingRooms.length > 0 ? bookingRooms : stateRooms;
     const isMultiple = draftRooms.length > 1;
+    const [damageFee, setDamageFee] = useState(
+        Number(location.state?.damageFee || 0),
+    );
 
     // Load the rooms that were actually saved in the booking.
     useEffect(() => {
@@ -150,6 +154,7 @@ export default function GuestPayment() {
                 const res = await api.get(`/bookings/${bookingId}`);
                 const b = res.data?.data ?? res.data;
                 const list: any[] = b?.booked_rooms ?? b?.bookedRooms ?? [];
+                if (!cancelled) setDamageFee(Number(b?.damage_fee || 0));
                 const mapped: DraftRoom[] = list
                     .filter(
                         (r) => !["cancelled", "refunded"].includes(r.status),
@@ -254,7 +259,8 @@ export default function GuestPayment() {
           ? shortPrice
           : basePrice * (nights || 0);
     const taxesAndFees = 0;
-    const total = location.state?.total ?? roomSubtotal + taxesAndFees;
+    const baseTotal = location.state?.total ?? roomSubtotal + taxesAndFees;
+    const total = baseTotal + damageFee;
 
     // Create the actual QR Ph payment intent once we know the booking + total.
     useEffect(() => {
@@ -1022,6 +1028,16 @@ export default function GuestPayment() {
                                         {formatPrice(taxesAndFees)}
                                     </span>
                                 </div>
+                                {damageFee > 0 && (
+                                    <div className="flex justify-between">
+                                        <span className="text-amber-700">
+                                            Previous damage fee
+                                        </span>
+                                        <span className="font-medium text-amber-800">
+                                            {formatPrice(damageFee)}
+                                        </span>
+                                    </div>
+                                )}
                             </div>
                         </div>
 

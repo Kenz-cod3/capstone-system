@@ -364,6 +364,18 @@ const writeAddOns = (w: Writer, rooms: any[]) => {
     w.dash();
 };
 
+const writeDamageFee = (w: Writer, receipts: any[]) => {
+    const damageFee = Number(receipts[0]?.booking?.damage_fee || 0);
+
+    if (damageFee <= 0) return;
+
+    w.bold(true);
+    w.text("PREVIOUS DAMAGE FEE");
+    w.bold(false);
+    w.text(row("Damage fee", peso(damageFee)));
+    w.dash();
+};
+
 const writeTotal = (w: Writer, receipts: any[]) => {
     const total = receipts.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
 
@@ -401,6 +413,7 @@ export function buildReceipt(receipts: any[]): Uint8Array {
     writeDetails(w, receipts);
     writeRoomCharges(w, rooms);
     writeAddOns(w, rooms);
+    writeDamageFee(w, receipts);
     writeTotal(w, receipts);
     writeFooter(w);
     w.feed(4);

@@ -14,7 +14,7 @@ ReactDOM.createRoot(document.getElementById("app")!).render(
     <QueryClientProvider client={queryClient}>
         <BrowserRouter>
             <App />
-            <Toaster position="top-right" richColors />
+            <Toaster position="top-center" richColors />
         </BrowserRouter>
     </QueryClientProvider>,
 );

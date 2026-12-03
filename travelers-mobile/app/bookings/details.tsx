@@ -170,17 +170,6 @@ export default function BookingDetails() {
     try {
       setLoading(true);
 
-      try {
-        const res = await api.get("/incidents/my-unsettled");
-
-        if (Array.isArray(res.data) && res.data.length > 0) {
-          router.replace("/incidents/pay");
-          return;
-        }
-      } catch (e) {
-        console.log("unsettled check error:", e);
-      }
-
       let ranges = bookedRanges;
       if (loadingBookedDates) {
         ranges = await fetchBookedDates();

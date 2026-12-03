@@ -17,11 +17,13 @@ class Booking extends Model
         'booking_type',
         'booking_reference',
         'total_price',
+        'damage_fee',
         'archived_at',
     ];
 
     protected $casts = [
         'archived_at' => 'datetime',
+        'damage_fee'  => 'decimal:2',
     ];
 
     protected $appends = [

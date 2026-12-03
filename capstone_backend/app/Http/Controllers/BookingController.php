@@ -342,23 +342,13 @@ class BookingController extends Controller
             'bank_reference' => 'nullable|string',
         ]);
 
-        // BLOCK: may unsettled damage pa ang guest
-        $unsettled = RoomIncident::with('room:id,room_number')
-            ->where('report_type', 'damaged')
+        // Hindi na bini-block. Isasama ang unsettled damage fee sa bagong booking.
+        $unsettled = RoomIncident::where('report_type', 'damaged')
             ->whereNull('settled_at')
+            ->whereNull('charged_booking_id')
+            ->where('damage_cost', '>', 0)
             ->whereHas('booking', fn($q) => $q->where('user_id', Auth::id()))
             ->get();
-
-        if ($unsettled->isNotEmpty()) {
-            $total = $unsettled->sum(fn($i) => (float) ($i->damage_cost ?? 0));
-
-            return response()->json([
-                'message' => 'You have an unsettled damage fee'
-                    . ($total > 0 ? ' of ₱' . number_format($total, 2) : '')
-                    . '. Please settle it at the front desk before booking again.',
-                'unsettled_damages' => $unsettled,
-            ], 422);
-        }
 
         $roomIds = collect($validated['rooms'])
             ->pluck('room_id')
@@ -413,7 +403,7 @@ class BookingController extends Controller
 
         try {
 
-            $booking = DB::transaction(function () use ($validated, $rooms) {
+            $booking = DB::transaction(function () use ($validated, $rooms, $unsettled) {
 
                 foreach ($validated['rooms'] as $roomData) {
 
@@ -503,15 +493,34 @@ class BookingController extends Controller
                     $total += $subtotal;
                 }
 
+                // Isama ang unsettled damage fee ng guest
+                $damageFee = 0;
+
+                if ($unsettled->isNotEmpty()) {
+                    $incidents = RoomIncident::whereIn('id', $unsettled->pluck('id'))
+                        ->whereNull('settled_at')
+                        ->whereNull('charged_booking_id')
+                        ->lockForUpdate()
+                        ->get();
+
+                    $damageFee = (float) $incidents->sum('damage_cost');
+
+                    RoomIncident::whereIn('id', $incidents->pluck('id'))
+                        ->update(['charged_booking_id' => $booking->id]);
+                }
+
                 $booking->update([
                     'total_price' => $total,
+                    'damage_fee'  => $damageFee,
                 ]);
 
                 $this->log(
                     $booking->id,
                     'none',
                     'pending',
-                    'Booking created'
+                    'Booking created' . ($damageFee > 0
+                        ? ' (includes damage fee ₱' . number_format($damageFee, 2) . ')'
+                        : '')
                 );
 
                 return $booking;
@@ -752,8 +761,20 @@ class BookingController extends Controller
             }
 
             // BLOCK: may unsettled damage pa ang guest
+            $unpaidChargedFee = RoomIncident::where('charged_booking_id', $booking->id)
+                ->whereNull('settled_at')
+                ->exists();
+
+            if ($unpaidChargedFee) {
+                return response()->json([
+                    'message' => 'Damage fee of ₱' . number_format((float) $booking->damage_fee, 2) .
+                        ' must be paid before check-in.'
+                ], 422);
+            }
+
             $hasUnsettledDamage = RoomIncident::where('report_type', 'damaged')
                 ->whereNull('settled_at')
+                ->whereNull('charged_booking_id')
                 ->whereHas('booking', function ($q) use ($booking) {
                     if ($booking->walk_in_guest_id) {
                         $q->where('walk_in_guest_id', $booking->walk_in_guest_id);
@@ -952,6 +973,12 @@ class BookingController extends Controller
                     $room->save();
                 }
             }
+
+            RoomIncident::where('charged_booking_id', $booking->id)
+                ->whereNull('settled_at')
+                ->update(['charged_booking_id' => null]);
+
+            $booking->update(['damage_fee' => 0]);
 
             NotificationService::notifyAdmins(
                 $type . ' Booking Cancelled',

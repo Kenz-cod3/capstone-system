@@ -26,6 +26,7 @@ import ReceiptModal from "./Receiptmodal";
 type CreatedBooking = {
   id: number;
   total_price: number | string;
+  damage_fee?: number | string | null;
   booking_reference?: string;
   [key: string]: any;
 };
@@ -69,6 +70,26 @@ export default function PaymentPage() {
 
   const pollingRef = useRef(false);
   const successFiredRef = useRef(false);
+
+  // Unpaid damage fee na automatic idadagdag sa booking payment
+  const [damageFee, setDamageFee] = useState(0);
+
+  useEffect(() => {
+    if (isExistingBooking) return;
+
+    (async () => {
+      try {
+        const res = await api.get("/incidents/my-unsettled");
+        const list = Array.isArray(res.data) ? res.data : [];
+        const sum = list
+          .filter((i: any) => !i.charged_booking_id)
+          .reduce((s: number, i: any) => s + Number(i.damage_cost || 0), 0);
+        setDamageFee(sum);
+      } catch (e) {
+        console.log("damage fee lookup error:", e);
+      }
+    })();
+  }, [isExistingBooking]);
 
   /* ------------------------------------------------------------------ */
   /* Block hardware back button while things are in flight               */
@@ -183,7 +204,8 @@ export default function PaymentPage() {
       setQrTestUrl(test_url ?? null);
       setPaymentIntentId(payment_intent_id);
       setClientKey(client_key);
-      setQrAmount(amount);
+      // Ang server ang nagdidikta ng halaga (kasama na ang damage fee)
+      setQrAmount(Number(res.data.amount ?? amount));
       setSecondsLeft(PAYMENT_WINDOW_SECONDS);
       setQrStatus("waiting");
     } catch (err: any) {
@@ -257,7 +279,8 @@ export default function PaymentPage() {
         const booking: CreatedBooking = res.data.data;
 
         bookingId = booking.id;
-        totalAmount = Number(booking.total_price);
+        totalAmount =
+          Number(booking.total_price) + Number(booking.damage_fee || 0);
       } else {
         /* =========================================================
            2. NEW SINGLE-ROOM BOOKING
@@ -288,7 +311,8 @@ export default function PaymentPage() {
         }
 
         bookingId = created.id;
-        totalAmount = Number(created.total_price);
+        totalAmount =
+          Number(created.total_price) + Number(created.damage_fee || 0);
       }
 
       if (!bookingId || !totalAmount || Number.isNaN(totalAmount)) {
@@ -447,6 +471,23 @@ export default function PaymentPage() {
                     minimumFractionDigits: 2,
                     maximumFractionDigits: 2,
                   })}
+                </Text>
+              </View>
+            )}
+
+            {/* Damage fee notice */}
+            {!isExistingBooking && damageFee > 0 && (
+              <View className="rounded-2xl border border-amber-300 bg-amber-50 p-4 mb-4">
+                <Text className="text-amber-800 text-xs font-bold mb-1">
+                  Unpaid damage fee
+                </Text>
+                <Text className="text-amber-800 text-xs leading-5">
+                  ₱
+                  {damageFee.toLocaleString("en-PH", {
+                    minimumFractionDigits: 2,
+                  })}{" "}
+                  will be added automatically to this booking's payment. it is
+                  already included in the total shown when the qr is generated.
                 </Text>
               </View>
             )}

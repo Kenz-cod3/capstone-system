@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\BookingPayment;
+use App\Models\Booking;
 use App\Models\CashTransaction;
 use App\Models\RoomIncident;
 use App\Models\Shift;
@@ -62,7 +63,8 @@ class DamagePaymentService
             'amount'          => $incident->damage_cost,
             'payment_method'  => $method,
             'payment_status'  => 'paid',
-            'gcash_reference' => $reference,
+            'gcash_reference' => $method === 'gcash' ? $reference : null,
+            'bank_reference'  => $method === 'qrph' ? $reference : null,
             'received_by'     => $receivedBy,
             'payment_date'    => now(),
         ]);
@@ -93,5 +95,32 @@ class DamagePaymentService
         }
 
         return $payment;
+    }
+
+    // Kapag fully paid na ang booking (rooms + damage fee), settled na ang mga na-charge na damage
+    public static function settleChargedForBooking(Booking $booking): void
+    {
+        $damageFee = (float) $booking->damage_fee;
+
+        if ($damageFee <= 0) {
+            return;
+        }
+
+        $paid = (float) BookingPayment::where('booking_id', $booking->id)
+            ->where('payment_status', 'paid')
+            ->whereNull('incident_id')
+            ->sum('amount');
+
+        if ($paid < (float) $booking->total_price + $damageFee) {
+            return;
+        }
+
+        RoomIncident::where('charged_booking_id', $booking->id)
+            ->whereNull('settled_at')
+            ->update([
+                'settled_at'     => now(),
+                'payment_status' => 'paid',
+                'settled_via'    => 'booking',
+            ]);
     }
 }

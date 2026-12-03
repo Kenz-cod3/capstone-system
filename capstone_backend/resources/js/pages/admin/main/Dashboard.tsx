@@ -36,6 +36,8 @@ import StatCardsGrid from "@/components/AdminComponents/dashboard/StatCardsGrid"
 import OccupancyTrendChart from "@/components/AdminComponents/dashboard/OccupancyTrendChart";
 import RoomStatusChart from "@/components/AdminComponents/dashboard/RoomStatusChart";
 import RevenueChart from "@/components/AdminComponents/dashboard/RevenueChart";
+import InsightsCard from "@/components/AdminComponents/dashboard/InsightsCard";
+import { generateInsights } from "@/utils/generateInsights";
 
 import Echo from "@/services/echo";
 
@@ -350,19 +352,25 @@ const RecentBookingsTable = ({
 }) => (
     <div className="bg-white rounded-2xl p-5 text-gray-800 shadow-sm border border-gray-200 flex flex-col h-full">
         {/* HEADER */}
-        <div className="flex justify-between items-center mb-3">
-            <h2 className="text-lg font-semibold">Recent Bookings</h2>
+        <div className="mb-3">
+            <div className="flex items-center justify-between gap-2">
+                <h2 className="text-lg font-semibold">Recent Bookings</h2>
 
-            <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="gap-1 text-gray-500 text-xs hover:text-gray-700"
-                onClick={() => navigateTo("/bookings")}
-            >
-                View All
-                <ChevronRight className="h-3.5 w-3.5" />
-            </Button>
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="gap-1 text-gray-500 text-xs hover:text-gray-700 shrink-0"
+                    onClick={() => navigateTo("/bookings")}
+                >
+                    View All
+                    <ChevronRight className="h-3.5 w-3.5" />
+                </Button>
+            </div>
+
+            <p className="text-xs text-gray-400 mt-0.5 truncate">
+                Latest bookings and their current payment status.
+            </p>
         </div>
 
         {/* VERTICAL LIST */}
@@ -530,7 +538,12 @@ const getActivity = (item: ActivityItem) => {
 
 const RecentActivityCard = ({ activities }: { activities: ActivityItem[] }) => (
     <div className="bg-white rounded-2xl p-5 text-gray-800 shadow-sm border border-gray-200 flex flex-col h-full">
-        <h2 className="text-lg font-semibold mb-3">Recent Activity</h2>
+        <div className="mb-3">
+            <h2 className="text-lg font-semibold">Recent Activity</h2>
+            <p className="text-xs text-gray-400 mt-0.5">
+                Latest booking, payment, and shift updates.
+            </p>
+        </div>
 
         <div
             onScroll={handleScrollLine}
@@ -620,75 +633,208 @@ const useCurrentUser = () => {
 // ============================================
 
 const DashboardSkeleton = () => (
-    <div className="space-y-3">
+    <div className="space-y-3 -mt-1">
+        {/* PAGE LABEL */}
+        <div className="mb-1 animate-pulse">
+            <div className="w-32 h-6 bg-gray-100 rounded"></div>
+            <div className="w-80 max-w-full h-4 bg-gray-100 rounded mt-2"></div>
+        </div>
+
         {/* TOP STATS */}
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-6 gap-3">
             {[1, 2, 3, 4, 5, 6].map((i) => (
                 <div
                     key={i}
-                    className="bg-white border border-gray-200 rounded-2xl p-5 animate-pulse"
+                    className="bg-white border border-gray-200 rounded-xl p-4 flex flex-col animate-pulse"
                 >
-                    <div className="flex justify-between mb-6">
-                        <div className="w-20 h-4 bg-gray-100 rounded"></div>
-                        <div className="w-10 h-4 bg-gray-100 rounded"></div>
+                    <div className="flex items-start justify-between gap-2">
+                        <div className="w-20 h-3 bg-gray-100 rounded"></div>
+                        <div className="w-10 h-4 bg-gray-100 rounded-full"></div>
                     </div>
 
-                    <div className="w-32 h-8 bg-gray-100 rounded mb-3"></div>
-                    <div className="w-24 h-4 bg-gray-100 rounded"></div>
+                    <div className="mt-3 flex flex-1 flex-col">
+                        <div className="w-32 h-7 bg-gray-100 rounded"></div>
+                        <div className="mt-auto pt-3">
+                            <div className="w-24 h-3 bg-gray-100 rounded"></div>
+                        </div>
+                    </div>
                 </div>
             ))}
         </div>
 
-        {/* ROOM STATUS + PIE */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-            {/* ROOM GRID */}
-            <div className="lg:col-span-2 bg-white border border-gray-200 rounded-2xl p-5 animate-pulse">
-                <div className="flex justify-between items-center mb-5">
-                    <div className="w-44 h-6 bg-gray-100 rounded"></div>
+        {/* ROOM STATUS ROW */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-2 mt-6 items-stretch">
+            <div className="lg:col-span-2 flex flex-col gap-2">
+                {/* ROOM STATUS PANEL */}
+                <div className="bg-white border border-gray-200 rounded-2xl p-5 animate-pulse">
+                    <div className="flex justify-between items-center mb-3 flex-wrap gap-2">
+                        <div>
+                            <div className="w-44 h-6 bg-gray-100 rounded"></div>
+                            <div className="w-64 max-w-full h-3 bg-gray-100 rounded mt-2"></div>
+                        </div>
 
-                    <div className="flex gap-3">
-                        <div className="w-16 h-4 bg-gray-100 rounded"></div>
-                        <div className="w-16 h-4 bg-gray-100 rounded"></div>
-                        <div className="w-20 h-4 bg-gray-100 rounded"></div>
+                        <div className="flex gap-3">
+                            <div className="w-16 h-4 bg-gray-100 rounded"></div>
+                            <div className="w-16 h-4 bg-gray-100 rounded"></div>
+                            <div className="w-20 h-4 bg-gray-100 rounded"></div>
+                        </div>
                     </div>
-                </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-3">
-                    {[...Array(16)].map((_, i) => (
-                        <div
-                            key={i}
-                            className="rounded-lg p-4 w-full aspect-square bg-gray-100 animate-pulse"
-                        />
-                    ))}
-                </div>
-                <div className="flex justify-between items-center pt-3">
-                    <div className="w-12 h-6 rounded bg-gray-100"></div>
-                    <div className="w-8 h-4 rounded bg-gray-100"></div>
-                    <div className="w-12 h-6 rounded bg-gray-100"></div>
-                </div>
-            </div>
-
-            {/* PIE CHART */}
-            <div className="bg-white border border-gray-200 rounded-2xl p-5 animate-pulse">
-                <div className="flex justify-between items-center mb-6">
-                    <div className="w-52 h-7 bg-gray-100 rounded"></div>
-                    <div className="w-4 h-4 bg-gray-100 rounded"></div>
-                </div>
-
-                <div className="flex items-center justify-between gap-6 mt-8">
-                    <div className="w-44 h-44 rounded-full border-[28px] border-gray-100 shrink-0"></div>
-
-                    <div className="flex-1 space-y-4">
-                        {[1, 2, 3, 4, 5].map((i) => (
-                            <div key={i} className="h-4 bg-gray-100 rounded" />
+                    <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-3 auto-rows-fr">
+                        {[...Array(16)].map((_, i) => (
+                            <div
+                                key={i}
+                                className="rounded-lg p-4 w-full aspect-square bg-gray-100"
+                            />
                         ))}
+                    </div>
 
-                        <div className="h-px bg-gray-100 my-2"></div>
+                    <div className="flex justify-between items-center pt-3">
+                        <div className="w-12 h-6 rounded bg-gray-100"></div>
+                        <div className="w-8 h-4 rounded bg-gray-100"></div>
+                        <div className="w-12 h-6 rounded bg-gray-100"></div>
+                    </div>
+                </div>
 
-                        <div className="h-5 bg-gray-100 rounded w-32"></div>
+                {/* ROOM STATUS DISTRIBUTION + RECENT ACTIVITY */}
+                <div className="grid grid-cols-1 lg:grid-cols-5 gap-2 flex-1">
+                    {/* ROOM STATUS DISTRIBUTION */}
+                    <div className="lg:col-span-3 bg-white border border-gray-200 rounded-2xl p-5 animate-pulse">
+                        <div className="flex justify-between items-center mb-3 gap-2">
+                            <div>
+                                <div className="w-48 h-6 bg-gray-100 rounded"></div>
+                                <div className="w-56 max-w-full h-3 bg-gray-100 rounded mt-2"></div>
+                            </div>
+                            <div className="w-24 h-7 bg-gray-100 rounded"></div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-4">
+                            <div className="w-1/2 h-[220px] flex items-center justify-center">
+                                <div className="w-40 h-40 rounded-full border-[24px] border-gray-100 shrink-0"></div>
+                            </div>
+
+                            <div className="w-1/2 space-y-3">
+                                {[1, 2, 3, 4, 5].map((i) => (
+                                    <div
+                                        key={i}
+                                        className="flex items-center justify-between gap-3"
+                                    >
+                                        <div className="w-24 h-3 bg-gray-100 rounded"></div>
+                                        <div className="w-10 h-3 bg-gray-100 rounded"></div>
+                                    </div>
+                                ))}
+
+                                <div className="h-px bg-gray-100 my-2"></div>
+
+                                <div className="flex items-center justify-between">
+                                    <div className="w-20 h-4 bg-gray-100 rounded"></div>
+                                    <div className="w-10 h-4 bg-gray-100 rounded"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* RECENT ACTIVITY */}
+                    <div className="lg:col-span-2 bg-white border border-gray-200 rounded-2xl p-5 animate-pulse flex flex-col">
+                        <div className="mb-3">
+                            <div className="w-32 h-6 bg-gray-100 rounded"></div>
+                            <div className="w-44 max-w-full h-3 bg-gray-100 rounded mt-2"></div>
+                        </div>
+
+                        <div className="space-y-4 flex-1">
+                            {[1, 2, 3, 4].map((i) => (
+                                <div key={i} className="flex gap-3">
+                                    <div className="mt-1.5 h-2 w-2 rounded-full bg-gray-100 shrink-0"></div>
+                                    <div className="min-w-0 flex-1 space-y-1.5">
+                                        <div className="w-3/4 h-3 bg-gray-100 rounded"></div>
+                                        <div className="w-1/2 h-3 bg-gray-100 rounded"></div>
+                                        <div className="w-16 h-2.5 bg-gray-100 rounded"></div>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+
+                {/* INSIGHTS */}
+                <div className="bg-white border border-gray-200 rounded-2xl p-5 animate-pulse">
+                    <div className="mb-3">
+                        <div className="flex items-center gap-2">
+                            <div className="w-4 h-4 bg-gray-100 rounded"></div>
+                            <div className="w-24 h-6 bg-gray-100 rounded"></div>
+                        </div>
+                        <div className="w-52 max-w-full h-3 bg-gray-100 rounded mt-2"></div>
+                    </div>
+
+                    <div className="space-y-3">
+                        {[1, 2, 3].map((i) => (
+                            <div key={i} className="flex gap-3">
+                                <div className="mt-1.5 h-2 w-2 rounded-full bg-gray-100 shrink-0"></div>
+                                <div className="h-4 flex-1 bg-gray-100 rounded"></div>
+                            </div>
+                        ))}
                     </div>
                 </div>
             </div>
+
+            {/* RECENT BOOKINGS */}
+            <div className="lg:col-span-1 relative min-h-[320px] h-full">
+                <div className="lg:absolute lg:inset-0 bg-white border border-gray-200 rounded-2xl p-5 flex flex-col animate-pulse">
+                    <div className="flex justify-between items-center mb-3">
+                        <div>
+                            <div className="w-36 h-6 bg-gray-100 rounded"></div>
+                            <div className="w-52 max-w-full h-3 bg-gray-100 rounded mt-2"></div>
+                        </div>
+                        <div className="w-16 h-6 bg-gray-100 rounded"></div>
+                    </div>
+
+                    <div className="space-y-4 flex-1">
+                        {[1, 2, 3, 4, 5].map((i) => (
+                            <div
+                                key={i}
+                                className="flex items-center justify-between gap-3 py-1"
+                            >
+                                <div className="min-w-0 flex-1 space-y-1.5">
+                                    <div className="w-2/3 h-3 bg-gray-100 rounded"></div>
+                                    <div className="w-1/2 h-3 bg-gray-100 rounded"></div>
+                                    <div className="w-16 h-2.5 bg-gray-100 rounded"></div>
+                                </div>
+
+                                <div className="flex flex-col items-end gap-1.5 shrink-0">
+                                    <div className="w-14 h-3 bg-gray-100 rounded"></div>
+                                    <div className="w-16 h-4 bg-gray-100 rounded-full"></div>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        {/* REVENUE CHART */}
+        <div className="mt-8 bg-white border border-gray-200 rounded-2xl p-5 animate-pulse">
+            <div className="flex justify-between items-center mb-3">
+                <div>
+                    <div className="w-56 h-6 bg-gray-100 rounded"></div>
+                    <div className="w-44 h-3 bg-gray-100 rounded mt-2"></div>
+                </div>
+                <div className="w-28 h-8 bg-gray-100 rounded"></div>
+            </div>
+
+            <div className="h-[260px] bg-gray-50 rounded-xl"></div>
+        </div>
+
+        {/* OCCUPANCY TREND */}
+        <div className="mt-8 bg-white border border-gray-200 rounded-2xl p-5 animate-pulse">
+            <div className="flex justify-between items-center mb-3">
+                <div>
+                    <div className="w-40 h-6 bg-gray-100 rounded"></div>
+                    <div className="w-48 h-3 bg-gray-100 rounded mt-2"></div>
+                </div>
+                <div className="w-28 h-8 bg-gray-100 rounded"></div>
+            </div>
+
+            <div className="h-[260px] bg-gray-50 rounded-xl"></div>
         </div>
     </div>
 );
@@ -864,6 +1010,35 @@ export default function Dashboard() {
         return Array.from(map.values());
     }, [dashboardData]);
 
+    const insights = React.useMemo(
+        () =>
+            generateInsights(
+                {
+                    stats,
+                    occupancy,
+                    roomStatus,
+                    rooms: roomsData,
+                    trend: dashboardData?.trend ?? [],
+                    thirtyDayTrend: dashboardData?.thirtyDayTrend ?? [],
+                    financialTrend: dashboardData?.financialTrend ?? [],
+                    recentActivity,
+                },
+                user?.role ?? "staff",
+            ),
+        [statsData, dashboardData, roomsData, user?.role],
+    );
+
+    const currentHour = new Date().getHours();
+    const greeting =
+        currentHour < 12
+            ? "Good morning"
+            : currentHour < 18
+              ? "Good afternoon"
+              : "Good evening";
+
+    const displayName =
+        `${user?.first_name ?? ""} ${user?.last_name ?? ""}`.trim() || "there";
+
     const navigateTo = (path: string) => {
         navigate(path);
     };
@@ -912,6 +1087,50 @@ export default function Dashboard() {
                     animate="show"
                     className="space-y-3 -mt-1"
                 >
+                    {/* PAGE LABEL */}
+                    <motion.div variants={itemVariants} className="mb-1">
+                        <p className="text-[11px] font-medium uppercase tracking-wide text-gray-400">
+                            Dashboard
+                        </p>
+
+                        <h1 className="text-xl font-semibold text-gray-800 mt-0.5">
+                            {greeting},{" "}
+                            <AnimatePresence mode="wait" initial={false}>
+                                <motion.span
+                                    key={displayName}
+                                    initial={{ opacity: 0, y: 6 }}
+                                    animate={{ opacity: 1, y: 0 }}
+                                    exit={{ opacity: 0, y: -6 }}
+                                    transition={{
+                                        duration: 0.3,
+                                        ease: "easeOut",
+                                    }}
+                                    className="inline-block"
+                                >
+                                    {displayName}
+                                </motion.span>
+                            </AnimatePresence>
+                            <motion.span
+                                aria-hidden="true"
+                                className="inline-block ml-1.5 origin-[70%_70%]"
+                                animate={{ rotate: [0, 18, -8, 18, -8, 0] }}
+                                transition={{
+                                    duration: 1.4,
+                                    repeat: Infinity,
+                                    repeatDelay: 2.6,
+                                    ease: "easeInOut",
+                                }}
+                            >
+                                👋
+                            </motion.span>
+                        </h1>
+
+                        <p className="text-sm text-gray-500 mt-0.5">
+                            A quick overview of room operations, bookings, and
+                            financial performance.
+                        </p>
+                    </motion.div>
+
                     {/* 1. STAT CARDS (animates its own cards in sequentially too) */}
                     <motion.div variants={itemVariants}>
                         <StatCardsGrid
@@ -941,10 +1160,15 @@ export default function Dashboard() {
                                     />
                                 </div>
                             </div>
+
+                            {/* Insights at the bottom of the Room Status Panel */}
+                            <motion.div variants={itemVariants}>
+                                <InsightsCard insights={insights} />
+                            </motion.div>
                         </motion.div>
                         <motion.div
                             variants={itemVariants}
-                            className="lg:col-span-1 relative min-h-[320px]"
+                            className="lg:col-span-1 relative min-h-[320px] h-full"
                         >
                             <div className="lg:absolute lg:inset-0">
                                 <RecentBookingsTable

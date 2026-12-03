@@ -15,6 +15,7 @@ class RoomIncident extends Model
         'cleaner_id',
         'resolved_by',
         'booking_id',
+        'charged_booking_id',
         'report_type',
         'status',
         'note',
@@ -61,6 +62,12 @@ class RoomIncident extends Model
     public function booking()
     {
         return $this->belongsTo(Booking::class);
+    }
+
+    // Booking kung saan isinama ang damage fee na ito
+    public function chargedBooking()
+    {
+        return $this->belongsTo(Booking::class, 'charged_booking_id');
     }
 
     public function notifications()

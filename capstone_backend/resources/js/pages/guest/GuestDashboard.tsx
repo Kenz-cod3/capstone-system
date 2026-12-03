@@ -31,7 +31,7 @@ import {
 } from "lucide-react";
 
 import { getRooms } from "../../services/roomService";
-import api from "../../services/api";
+
 
 interface RoomAmenity {
     id: number;
@@ -129,7 +129,7 @@ export default function GuestDashboard() {
     const [checkOut, setCheckOut] = useState("");
     const [guests, setGuests] = useState(1);
     const [showAvailableOnly, setShowAvailableOnly] = useState(false);
-    const [hasDamageFee, setHasDamageFee] = useState(false);
+
 
     const [searchParams] = useSearchParams();
     const search = searchParams.get("q") || "";
@@ -206,13 +206,7 @@ export default function GuestDashboard() {
         fetchRooms();
     }, []);
 
-    useEffect(() => {
-        api.get("/incidents/my-unsettled")
-            .then((res) =>
-                setHasDamageFee(Array.isArray(res.data) && res.data.length > 0),
-            )
-            .catch(() => setHasDamageFee(false));
-    }, []);
+
 
     const formatPrice = (price: number) =>
         new Intl.NumberFormat("en-PH", {
@@ -577,9 +571,8 @@ export default function GuestDashboard() {
 
                             <button
                                 ref={demoButtonRef}
-                                disabled={hasDamageFee}
                                 tabIndex={-1}
-                                className={`flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl text-white text-sm font-medium shrink-0 ring-1 ring-[#c9a96e]/40 ring-offset-2 ring-offset-white transition-transform ${hasDamageFee ? "opacity-50 cursor-not-allowed" : ""} ${
+                                className={`flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl text-white text-sm font-medium shrink-0 ring-1 ring-[#c9a96e]/40 ring-offset-2 ring-offset-white transition-transform ${
                                     highlightField === "button" && cursorClick
                                         ? "scale-95"
                                         : ""
@@ -631,6 +624,8 @@ export default function GuestDashboard() {
             </div>
 
             <div className="max-w-[100rem] mx-auto px-4 sm:px-6 lg:px-24">
+
+
                 {/* ── SECTION HEADER + FILTERS ── */}
                 <div
                     ref={availableRoomsRef}
@@ -984,7 +979,7 @@ export default function GuestDashboard() {
 
                                         {/* Reserve button */}
                                         <div className="mt-auto flex items-center gap-2 pt-1">
-                                            {isAvailable && !hasDamageFee ? (
+                                            {isAvailable ? (
                                                 <Link
                                                     to={`/guest/rooms/${item.id}`}
                                                     className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-white text-sm font-medium ring-1 ring-[#c9a96e]/40 ring-offset-2 ring-offset-white"
@@ -1002,9 +997,7 @@ export default function GuestDashboard() {
                                                     className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-gray-100 text-gray-400 text-sm font-medium cursor-not-allowed"
                                                 >
                                                     <Ban className="w-4 h-4" />
-                                                    {hasDamageFee
-                                                        ? "Pay damage fee first"
-                                                        : `Currently ${s.label}`}
+                                                    {`Currently ${s.label}`}
                                                 </button>
                                             )}
                                             <button

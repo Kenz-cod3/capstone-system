@@ -1,4 +1,13 @@
 import { useEffect, useState } from "react";
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogHeader,
+    DialogTitle,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
 
 interface Shift {
     id: number;
@@ -21,7 +30,8 @@ interface CloseShiftModalProps {
     open: boolean;
     shift: Shift | null;
     onClose: () => void;
-    onLogout: () => void;
+    onLogout: (closedCash: number) => void;
+    loading?: boolean;
 }
 
 export default function CloseShiftModal({
@@ -29,11 +39,12 @@ export default function CloseShiftModal({
     shift,
     onClose,
     onLogout,
+    loading = false,
 }: CloseShiftModalProps) {
     const [closeDate, setCloseDate] = useState("");
 
     useEffect(() => {
-        if (open) {
+        if (open && shift) {
             setCloseDate(
                 new Date().toLocaleString("en-PH", {
                     year: "numeric",
@@ -45,11 +56,21 @@ export default function CloseShiftModal({
                 }),
             );
         }
-    }, [open]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open, shift?.id]);
 
-    if (!open || !shift) {
+    if (!shift) {
         return null;
     }
+
+    // Closing cash is computed from the drawer — no manual input.
+    const parsedCash = Number(
+        shift.drawer_cash ??
+            shift.remittance?.float_kept ??
+            shift.expected_cash ??
+            0,
+    );
+    const isCashValid = Number.isFinite(parsedCash) && parsedCash >= 0;
 
     const formatMoney = (value: number) => {
         return Number(value || 0).toLocaleString("en-PH", {
@@ -70,23 +91,36 @@ export default function CloseShiftModal({
     };
 
     return (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 px-4">
-            <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+        <Dialog
+            open={open}
+            onOpenChange={(nextOpen) => {
+                if (!nextOpen && !loading) {
+                    onClose();
+                }
+            }}
+        >
+            <DialogContent
+                showCloseButton={false}
+                style={{ outline: "none", boxShadow: "none", border: "none" }}
+                onInteractOutside={(event) => event.preventDefault()}
+                onEscapeKeyDown={(event) => event.preventDefault()}
+                className="z-[60] w-full max-w-md gap-0 rounded-2xl border-0 bg-white p-6 text-gray-900 shadow-none ring-0 ring-offset-0 outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 sm:max-w-md"
+            >
                 {/* Header */}
-                <div className="mb-5">
+                <DialogHeader className="mb-5 gap-0 text-left">
                     <div className="mb-2 flex items-center gap-2">
                         <div className="h-3 w-3 rounded-full bg-red-500" />
 
-                        <h2 className="text-lg font-semibold text-gray-900">
+                        <DialogTitle className="text-lg font-semibold text-gray-900">
                             Close Shift & Logout
-                        </h2>
+                        </DialogTitle>
                     </div>
 
-                    <p className="text-sm leading-6 text-gray-500">
+                    <DialogDescription className="text-sm leading-6 text-gray-500">
                         Your shift is currently open. Please review the shift
                         details before logging out.
-                    </p>
-                </div>
+                    </DialogDescription>
+                </DialogHeader>
 
                 {/* Current Shift */}
                 <div className="rounded-xl border border-gray-200 bg-gray-50 p-4">
@@ -163,75 +197,80 @@ export default function CloseShiftModal({
                             </span>
                         </div>
 
-                        {shift.remitted && shift.remittance ? (
-                            <>
-                                <div className="flex justify-between gap-4">
-                                    <span className="text-sm text-gray-500">
-                                        Remitted
-                                    </span>
-                                    <span className="text-sm font-bold text-emerald-600">
-                                        ₱
-                                        {formatMoney(
-                                            shift.remittance.remit_amount,
-                                        )}
-                                    </span>
-                                </div>
-
-                                <div className="flex justify-between gap-4 border-t border-red-200 pt-3">
-                                    <span className="text-sm font-medium text-gray-700">
-                                        Cash in Drawer
-                                    </span>
-                                    <span className="text-sm font-bold text-gray-900">
-                                        ₱
-                                        {formatMoney(
-                                            shift.drawer_cash ??
-                                                shift.remittance.float_kept,
-                                        )}
-                                    </span>
-                                </div>
-                            </>
-                        ) : (
+                        {shift.remitted && shift.remittance && (
                             <div className="flex justify-between gap-4">
                                 <span className="text-sm text-gray-500">
-                                    Closing Cash
+                                    Remitted
                                 </span>
-                                <span className="text-sm font-bold text-red-600">
+                                <span className="text-sm font-bold text-emerald-600">
                                     ₱
-                                    {formatMoney(
-                                        shift.drawer_cash ??
-                                            shift.expected_cash,
-                                    )}
+                                    {formatMoney(shift.remittance.remit_amount)}
                                 </span>
                             </div>
                         )}
-                    </div>
 
-                    <p className="mt-3 text-xs leading-5 text-gray-500">
-                        {shift.remitted
-                            ? "Cash for this shift has been remitted. The amount in the drawer will be the next shift's starting cash."
-                            : "Closing cash is automatically based on the expected cash for this shift."}
-                    </p>
+                        <div className="border-t border-red-200 pt-3">
+                            <Label
+                                htmlFor="closing-cash"
+                                className="mb-1.5 block text-sm font-medium text-gray-700"
+                            >
+                                {shift.remitted
+                                    ? "Cash in Drawer"
+                                    : "Closing Cash"}
+                            </Label>
+
+                            <div
+                                id="closing-cash"
+                                aria-readonly="true"
+                                className="flex items-center justify-end gap-1 bg-transparent py-1 text-right text-sm font-bold text-gray-900"
+                            >
+                                <span className="text-sm font-semibold text-gray-500">
+                                    ₱
+                                </span>
+                                <span>{formatMoney(parsedCash)}</span>
+                            </div>
+
+                            <p className="mt-2 text-xs leading-5 text-gray-500">
+                                This is the cash automatically counted in the
+                                drawer. It is read-only and becomes the next
+                                shift's starting cash.
+                            </p>
+                        </div>
+                    </div>
                 </div>
 
                 {/* Buttons */}
                 <div className="mt-5 flex gap-3">
-                    <button
+                    <Button
                         type="button"
+                        variant="outline"
                         onClick={onClose}
-                        className="flex-1 rounded-xl border border-gray-300 px-4 py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-50"
+                        disabled={loading}
+                        className="h-auto flex-1 rounded-xl border-gray-300 bg-white px-4 py-3 text-sm font-medium text-gray-700 hover:bg-gray-50 hover:text-gray-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         Cancel
-                    </button>
+                    </Button>
 
-                    <button
+                    <Button
                         type="button"
-                        onClick={onLogout}
-                        className="flex-1 rounded-xl bg-red-500 px-4 py-3 text-sm font-semibold text-white transition hover:bg-red-600"
+                        onClick={() => onLogout(parsedCash)}
+                        disabled={loading || !isCashValid}
+                        className="h-auto flex-1 gap-2 rounded-xl bg-red-500 px-4 py-3 text-sm font-semibold text-white hover:bg-red-600 disabled:cursor-not-allowed disabled:bg-red-400"
                     >
-                        Close & Logout
-                    </button>
+                        {loading ? (
+                            <>
+                                <span
+                                    aria-hidden="true"
+                                    className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white"
+                                />
+                                <span>Closing...</span>
+                            </>
+                        ) : (
+                            <span>Close &amp; Logout</span>
+                        )}
+                    </Button>
                 </div>
-            </div>
-        </div>
+            </DialogContent>
+        </Dialog>
     );
 }

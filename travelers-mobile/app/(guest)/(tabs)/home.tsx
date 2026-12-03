@@ -46,7 +46,7 @@ export default function Home() {
   const [isNavigating, setIsNavigating] = useState(false);
   const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
   const [hasUnreadMessages, setHasUnreadMessages] = useState(false);
-  const [hasUnsettled, setHasUnsettled] = useState(false);
+
   const [chatLoading, setChatLoading] = useState(false);
 
   // ✅ Prevent refetch + loader flash on every focus
@@ -217,32 +217,7 @@ export default function Home() {
     return () => clearInterval(interval);
   }, [user]);
 
-  // =====================================================
-  // CHECK UNSETTLED DAMAGE FEES
-  // =====================================================
 
-  const checkUnsettled = useCallback(async () => {
-    if (!user || user.role !== "guest") return;
-
-    try {
-      const res = await api.get("/incidents/my-unsettled");
-      const list = Array.isArray(res.data) ? res.data : [];
-
-      setHasUnsettled(list.length > 0);
-    } catch (e) {
-      console.log("unsettled check error:", e);
-    }
-  }, [user]);
-
-  useFocusEffect(
-    useCallback(() => {
-      checkUnsettled();
-
-      const interval = setInterval(checkUnsettled, 5000);
-
-      return () => clearInterval(interval);
-    }, [checkUnsettled]),
-  );
 
   // =====================================================
   // FETCH ROOMS
@@ -432,37 +407,21 @@ export default function Home() {
   // NAVIGATE TO ROOM
   // =====================================================
 
-  const navigateToRoom = async (item: any) => {
+  const navigateToRoom = (item: any) => {
     if (isNavigating) return;
 
     setIsNavigating(true);
 
-    try {
-      try {
-        const res = await api.get("/incidents/my-unsettled");
-        const list = Array.isArray(res.data) ? res.data : [];
+    router.push({
+      pathname: "/bookings/details",
+      params: {
+        room: JSON.stringify(item),
+      },
+    });
 
-        if (list.length > 0) {
-          setHasUnsettled(true);
-          router.replace("/incidents/pay");
-          return;
-        }
-      } catch (e) {
-        // check failed: allow navigation, backend will block the booking anyway
-        console.log("unsettled check error:", e);
-      }
-
-      router.push({
-        pathname: "/bookings/details",
-        params: {
-          room: JSON.stringify(item),
-        },
-      });
-    } finally {
-      setTimeout(() => {
-        setIsNavigating(false);
-      }, 500);
-    }
+    setTimeout(() => {
+      setIsNavigating(false);
+    }, 500);
   };
 
   // =====================================================
@@ -1022,14 +981,10 @@ export default function Home() {
                           activeOpacity={0.85}
                           onPress={() => navigateToRoom(item)}
                           className="rounded-2xl overflow-hidden"
-                          style={{ opacity: hasUnsettled ? 0.85 : 1 }}
+
                         >
                           <LinearGradient
-                            colors={
-                              hasUnsettled
-                                ? ["#9ca3af", "#6b7280"]
-                                : ["#1a4a35", "#0d2e1f"]
-                            }
+                            colors={["#1a4a35", "#0d2e1f"]}
                             start={{ x: 0, y: 0 }}
                             end={{ x: 1, y: 0 }}
                             className="flex-row items-center justify-center py-3.5 gap-2"
@@ -1038,7 +993,7 @@ export default function Home() {
                               className="text-white text-sm tracking-widest uppercase"
                               style={{ fontFamily: "Georgia" }}
                             >
-                              {hasUnsettled ? "Pay Damage Fee" : "Reserve Room"}
+                              Reserve Room
                             </Text>
 
                             <Ionicons

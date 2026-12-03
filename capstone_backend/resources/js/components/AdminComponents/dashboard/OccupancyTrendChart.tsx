@@ -296,6 +296,13 @@ const RangePicker = ({
             "hover:bg-emerald-200 hover:text-emerald-900 hover:scale-105",
             "aria-disabled:hover:bg-transparent aria-disabled:hover:text-gray-400 aria-disabled:hover:scale-100",
         ].join(" "),
+        day_button: [
+            "data-[selected-single=true]:bg-emerald-500 data-[selected-single=true]:text-white",
+            "data-[range-start=true]:bg-emerald-500 data-[range-start=true]:text-white",
+            "data-[range-end=true]:bg-emerald-500 data-[range-end=true]:text-white",
+            "data-[range-middle=true]:bg-emerald-100 data-[range-middle=true]:text-emerald-900",
+            "group-data-[focused=true]/day:border-emerald-400 group-data-[focused=true]/day:ring-emerald-400/40",
+        ].join(" "),
         day_selected:
             "bg-emerald-500 text-white hover:bg-emerald-600 hover:text-white shadow-md shadow-emerald-200 scale-105 font-semibold rounded-full",
         day_today:
@@ -1311,7 +1318,7 @@ export default function OccupancyTrendChart({
                 <div>
                     <h2 className="text-lg font-semibold">Occupancy Trend</h2>
                     <p className="text-xs text-gray-400 mt-0.5">
-                        {getRangeSubtext()}
+                        Occupancy rate · {getRangeSubtext()}
                     </p>
                 </div>
                 {role === "admin" ? (
@@ -1427,7 +1434,6 @@ export default function OccupancyTrendChart({
 
                         {/* GRID */}
                         <CartesianGrid
-                            strokeDasharray="3 3"
                             stroke="#f1f5f9"
                             vertical={false}
                         />
@@ -1463,7 +1469,6 @@ export default function OccupancyTrendChart({
                             cursor={{
                                 stroke: "#cbd5e1",
                                 strokeWidth: 1,
-                                strokeDasharray: "3 3",
                             }}
                             formatter={(value: any) => [
                                 `${Math.round(value || 0)}%`,
@@ -1521,6 +1526,8 @@ export default function OccupancyTrendChart({
                                 strokeWidth: 2,
                             }}
                             connectNulls={true}
+                            animationDuration={400}
+                            animationEasing="ease-out"
                         />
                     </AreaChart>
                 </ResponsiveContainer>

@@ -2,6 +2,14 @@ import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import api from "@/services/api";
 import { setShiftModalOpen } from "./ShiftContext";
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogHeader,
+    DialogTitle,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 
 interface Shift {
     id: number;
@@ -136,13 +144,22 @@ export default function ShiftStatusModal({
         }
     };
 
-    if (!open) {
-        return null;
-    }
-
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
-            <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+        <Dialog
+            open={open}
+            onOpenChange={(nextOpen) => {
+                if (!nextOpen && !processing) {
+                    onClose();
+                }
+            }}
+        >
+            <DialogContent
+                showCloseButton={false}
+                style={{ outline: "none", boxShadow: "none", border: "none" }}
+                onInteractOutside={(event) => event.preventDefault()}
+                onEscapeKeyDown={(event) => event.preventDefault()}
+                className="z-[60] w-full max-w-md gap-0 rounded-2xl border-0 bg-white p-6 text-gray-900 shadow-none ring-0 ring-offset-0 outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 sm:max-w-md"
+            >
                 {loading ? (
                     <div className="py-10 text-center">
                         <p className="text-sm text-gray-500">
@@ -152,22 +169,22 @@ export default function ShiftStatusModal({
                 ) : shift ? (
                     <>
                         {/* Header */}
-                        <div className="mb-5">
+                        <DialogHeader className="mb-5 gap-0 text-left">
                             <div className="mb-2 flex items-center gap-2">
                                 <div className="h-3 w-3 rounded-full bg-green-500" />
 
-                                <h2 className="text-lg font-semibold text-gray-900">
+                                <DialogTitle className="text-lg font-semibold text-gray-900">
                                     Shift is Open
-                                </h2>
+                                </DialogTitle>
                             </div>
 
-                            <p className="text-sm text-gray-500">
+                            <DialogDescription className="text-sm text-gray-500">
                                 Your shift is currently open.
-                            </p>
-                        </div>
+                            </DialogDescription>
+                        </DialogHeader>
 
                         {/* Shift details */}
-                        <div className="space-y-3 rounded-xl border bg-gray-50 p-4">
+                        <div className="space-y-3 rounded-xl border border-gray-200 bg-gray-50 p-4">
                             {/* Shift Number */}
                             <div className="flex justify-between gap-4">
                                 <span className="text-sm text-gray-500">
@@ -227,31 +244,32 @@ export default function ShiftStatusModal({
 
                         {/* OK */}
                         <div className="mt-5">
-                            <button
+                            <Button
                                 type="button"
+                                variant="outline"
                                 onClick={onClose}
                                 disabled={processing}
-                                className="w-full rounded-xl border border-gray-300 px-4 py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-50 disabled:opacity-50"
+                                className="h-auto w-full rounded-xl border-gray-300 bg-white px-4 py-3 text-sm font-medium text-gray-700 hover:bg-gray-50 hover:text-gray-700 disabled:opacity-50"
                             >
                                 OK
-                            </button>
+                            </Button>
                         </div>
                     </>
                 ) : activeShift ? (
                     <>
-                        <div className="mb-5">
+                        <DialogHeader className="mb-5 gap-0 text-left">
                             <div className="mb-2 flex items-center gap-2">
                                 <div className="h-3 w-3 rounded-full bg-red-500" />
-                                <h2 className="text-lg font-semibold text-gray-900">
+                                <DialogTitle className="text-lg font-semibold text-gray-900">
                                     Shift Already Open
-                                </h2>
+                                </DialogTitle>
                             </div>
-                            <p className="text-sm leading-6 text-gray-500">
+                            <DialogDescription className="text-sm leading-6 text-gray-500">
                                 Another staff member currently has an open
                                 shift. You cannot open a new shift until it is
                                 closed.
-                            </p>
-                        </div>
+                            </DialogDescription>
+                        </DialogHeader>
 
                         <div className="space-y-3 rounded-xl border border-red-200 bg-red-50 p-4">
                             <div className="flex justify-between gap-4">
@@ -288,38 +306,39 @@ export default function ShiftStatusModal({
                         </p>
 
                         <div className="mt-5 flex gap-3">
-                            <button
+                            <Button
                                 type="button"
+                                variant="outline"
                                 onClick={onClose}
-                                className="flex-1 rounded-xl border border-gray-300 px-4 py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-50"
+                                className="h-auto flex-1 rounded-xl border-gray-300 bg-white px-4 py-3 text-sm font-medium text-gray-700 hover:bg-gray-50 hover:text-gray-700"
                             >
                                 View Only
-                            </button>
-                            <button
+                            </Button>
+                            <Button
                                 type="button"
                                 onClick={onLogout}
-                                className="flex-1 rounded-xl bg-red-500 px-4 py-3 text-sm font-semibold text-white transition hover:bg-red-600"
+                                className="h-auto flex-1 rounded-xl bg-red-500 px-4 py-3 text-sm font-semibold text-white hover:bg-red-600"
                             >
                                 Logout
-                            </button>
+                            </Button>
                         </div>
                     </>
                 ) : (
                     <>
                         {/* Header */}
-                        <div className="mb-5">
+                        <DialogHeader className="mb-5 gap-0 text-left">
                             <div className="mb-2 flex items-center gap-2">
                                 <div className="h-3 w-3 rounded-full bg-yellow-500" />
 
-                                <h2 className="text-lg font-semibold text-gray-900">
+                                <DialogTitle className="text-lg font-semibold text-gray-900">
                                     No Open Shift
-                                </h2>
+                                </DialogTitle>
                             </div>
 
-                            <p className="text-sm leading-6 text-gray-500">
+                            <DialogDescription className="text-sm leading-6 text-gray-500">
                                 You don't have an active shift.
-                            </p>
-                        </div>
+                            </DialogDescription>
+                        </DialogHeader>
 
                         {/* Warning */}
                         <div className="rounded-xl border border-yellow-200 bg-yellow-50 p-4">
@@ -418,28 +437,39 @@ export default function ShiftStatusModal({
                         {/* Buttons */}
                         <div className="mt-5 flex gap-3">
                             {/* View Only */}
-                            <button
+                            <Button
                                 type="button"
+                                variant="outline"
                                 onClick={onClose}
                                 disabled={processing}
-                                className="flex-1 rounded-xl border border-gray-300 px-4 py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-50 disabled:opacity-50"
+                                className="h-auto flex-1 rounded-xl border-gray-300 bg-white px-4 py-3 text-sm font-medium text-gray-700 hover:bg-gray-50 hover:text-gray-700 disabled:opacity-50"
                             >
                                 View Only
-                            </button>
+                            </Button>
 
                             {/* Open Shift */}
-                            <button
+                            <Button
                                 type="button"
                                 onClick={handleOpenShift}
                                 disabled={processing}
-                                className="flex-1 rounded-xl bg-green-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
+                                className="h-auto flex flex-1 items-center justify-center gap-2 rounded-xl bg-green-600 px-4 py-3 text-sm font-semibold text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:bg-green-400"
                             >
-                                {processing ? "Opening..." : "Open Shift"}
-                            </button>
+                                {processing ? (
+                                    <>
+                                        <span
+                                            aria-hidden="true"
+                                            className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white"
+                                        />
+                                        <span>Opening...</span>
+                                    </>
+                                ) : (
+                                    <span>Open Shift</span>
+                                )}
+                            </Button>
                         </div>
                     </>
                 )}
-            </div>
-        </div>
+            </DialogContent>
+        </Dialog>
     );
 }

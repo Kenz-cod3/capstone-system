@@ -238,27 +238,21 @@ class WalkInGuestController extends Controller
 
             $guest = WalkInGuest::findOrFail($validated['guest_id']);
 
-            // BLOCK: may unsettled damage pa ang guest
+            // UNSETTLED DAMAGE: awtomatikong isasama sa bagong walk-in
+            // booking (kapareho ng online booking) — hindi na hinaharangan
+            // ang check-in. Ang staff UI pa rin ang magpapakita ng banner.
             $unsettled = RoomIncident::with('room:id,room_number')
                 ->where('report_type', 'damaged')
                 ->whereNull('settled_at')
+                ->whereNull('charged_booking_id')
+                ->where('damage_cost', '>', 0)
                 ->whereHas('booking', fn($q) => $q->where('walk_in_guest_id', $guest->id))
+                ->lockForUpdate()
                 ->get();
 
-            if ($unsettled->isNotEmpty()) {
-                DB::rollBack();
-
-                $total = $unsettled->sum(fn($i) => (float) ($i->damage_cost ?? 0));
-                $rooms = $unsettled->pluck('room.room_number')->filter()->unique()->implode(', ');
-
-                return response()->json([
-                    'message' => 'This guest has unsettled damage'
-                        . ($rooms ? " (Room {$rooms})" : '')
-                        . ($total > 0 ? ' totaling ₱' . number_format($total, 2) : '')
-                        . '. Please settle it first before checking in.',
-                    'unsettled_damages' => $unsettled,
-                ], 422);
-            }
+            $damageFee = (float) $unsettled->sum(
+                fn($i) => (float) ($i->damage_cost ?? 0)
+            );
 
             $paymentLegs = $validated['payments'] ?? null;
             $isSplit = false;
@@ -455,13 +449,35 @@ class WalkInGuestController extends Controller
                 $totalPrice += $roomSubtotal + $addOnsTotal;
             }
 
+            // Rooms + add-ons + previous damage fee ang babayaran.
+            $amountDue = round($totalPrice + $damageFee, 2);
+
+            if (round((float) $validated['total_amount'], 2) !== $amountDue) {
+                DB::rollBack();
+
+                return response()->json([
+                    'message' => 'Total amount (₱' . number_format((float) $validated['total_amount'], 2) .
+                        ') does not match the computed total (₱' . number_format($amountDue, 2) . ').'
+                ], 422);
+            }
+
             $booking = Booking::create([
                 'walk_in_guest_id' => $guest->id,
                 'created_by' => Auth::id(),
                 'booking_type' => 'walk_in',
                 'booking_reference' => $reference,
                 'total_price' => $totalPrice,
+                'damage_fee' => $damageFee,
             ]);
+
+            // I-charge ang unsettled damage sa bagong booking para
+            // mabayaran ito kasama ng rooms at ma-settle pag fully paid.
+            if ($unsettled->isNotEmpty()) {
+                RoomIncident::whereIn('id', $unsettled->pluck('id'))
+                    ->whereNull('settled_at')
+                    ->whereNull('charged_booking_id')
+                    ->update(['charged_booking_id' => $booking->id]);
+            }
 
             foreach ($validated['bookings'] as $bookingData) {
 
@@ -556,7 +572,7 @@ class WalkInGuestController extends Controller
                         'amount' => $leg['amount'],
                         'split_group_id' => $splitGroupId,
                         'split_sequence' => $index + 1,
-                        'amount_due_at_split' => $totalPrice,
+                        'amount_due_at_split' => $amountDue,
                         'payment_method' => $leg['payment_method'],
                         // Cash leg is paid on the spot; the QRPh leg stays
                         // pending until the PayMongo webhook marks it paid.
@@ -591,7 +607,7 @@ class WalkInGuestController extends Controller
                     'booking_id' => $booking->id,
                     'shift_id' => $shift?->id,
                     'receipt_number' => $receiptNumber,
-                    'amount' => $totalPrice,
+                    'amount' => $amountDue,
                     'payment_method' => $validated['payment_method'],
                     'payment_status' => $paymentStatus,
                     'gcash_reference' => null,
@@ -604,6 +620,10 @@ class WalkInGuestController extends Controller
             $payment = $paymentsCreated[0];
 
             if ($isCash) {
+                // Fully paid na (rooms + damage fee) kaya settle na ang
+                // mga na-charge na damage incidents.
+                \App\Services\DamagePaymentService::settleChargedForBooking($booking);
+
                 \App\Models\BookingHistory::create([
                     'booking_id'  => $booking->id,
                     'old_status'  => 'pending',
@@ -647,7 +667,7 @@ class WalkInGuestController extends Controller
                     ' | Rooms: ' . implode(', ', $roomNumbers) .
                     ' | Reference: ' . $reference,
                 'ip_address' => request()->ip(),
-                'total_amount' => $totalPrice,
+                'total_amount' => $amountDue,
                 'timestamp' => now(),
             ]);
 
@@ -687,7 +707,9 @@ class WalkInGuestController extends Controller
                 'is_split_payment' => $isSplit,
                 'requires_qr_confirmation' => $splitHasQrph,
                 'qrph_amount' => $splitHasQrph ? $qrphLegAmount : null,
-                'total_amount' => $totalPrice,
+                'total_amount' => $amountDue,
+                'damage_fee' => $damageFee,
+                'rooms_total' => $totalPrice,
                 'payment_status' => $paymentStatus,
             ], 201);
         } catch (\Exception $e) {
@@ -796,7 +818,7 @@ class WalkInGuestController extends Controller
                 'booking_id' => $booking->id,
                 'shift_id' => $shift?->id,
                 'receipt_number' => $receiptNumber,
-                'amount' => $booking->total_price,
+                'amount' => (float) $booking->total_price + (float) $booking->damage_fee,
                 'payment_method' => 'cash',
                 'payment_status' => 'paid',
                 'gcash_reference' => null,
@@ -804,6 +826,8 @@ class WalkInGuestController extends Controller
                 'received_by' => Auth::id(),
                 'payment_date' => now(),
             ]);
+
+            \App\Services\DamagePaymentService::settleChargedForBooking($booking);
 
             // ---------------------------------------------------------
             // 7. Check in the booked rooms
@@ -984,6 +1008,10 @@ class WalkInGuestController extends Controller
                 $checkedIn = true;
             }
 
+            if ($checkedIn) {
+                \App\Services\DamagePaymentService::settleChargedForBooking($booking);
+            }
+
             DB::commit();
 
             Cache::flush();
@@ -1104,7 +1132,7 @@ class WalkInGuestController extends Controller
                 'amount' => $validated['cash_amount'],
                 'split_group_id' => $groupId,
                 'split_sequence' => $maxSeq + 1,
-                'amount_due_at_split' => $booking->total_price,
+                'amount_due_at_split' => (float) $booking->total_price + (float) $booking->damage_fee,
                 'payment_method' => 'cash',
                 'payment_status' => 'paid',
                 'gcash_reference' => null,
@@ -1123,7 +1151,7 @@ class WalkInGuestController extends Controller
                 'payment_date' => null,
                 'split_group_id' => $groupId,
                 'split_sequence' => $payment->split_sequence ?: $maxSeq + 2,
-                'amount_due_at_split' => $booking->total_price,
+                'amount_due_at_split' => (float) $booking->total_price + (float) $booking->damage_fee,
                 'is_split_payment' => true,
             ]);
 
@@ -1351,7 +1379,8 @@ class WalkInGuestController extends Controller
             'breakdown' => [
                 'room_subtotal' => $roomSubtotal,
                 'add_ons_total' => $addOnsTotal,
-                'total' => $booking->total_price,
+                'damage_fee' => (float) $booking->damage_fee,
+                'total' => (float) $booking->total_price + (float) $booking->damage_fee,
             ]
         ]);
     }

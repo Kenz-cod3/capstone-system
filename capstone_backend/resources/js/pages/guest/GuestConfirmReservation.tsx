@@ -82,6 +82,7 @@ interface PaymentNavState {
     checkOut: string;
     guests: number;
     total: number;
+    damageFee?: number;
     phone: string;
     stayType: StayType;
     rooms?: DraftRoom[];
@@ -152,6 +153,8 @@ export default function GuestConfirmReservation() {
     const [confirming, setConfirming] = useState(false);
     const [confirmError, setConfirmError] = useState<string | null>(null);
 
+
+
     // If the page was refreshed or opened directly, router state is lost.
     // Send the guest back to the room page to pick dates again.
     useEffect(() => {
@@ -221,7 +224,8 @@ export default function GuestConfirmReservation() {
           ? shortPrice
           : basePrice * nights;
     const taxesAndFees = 0;
-    const total = roomSubtotal + taxesAndFees;
+    const roomsTotal = roomSubtotal + taxesAndFees;
+    const total = roomsTotal;
 
     const isValid =
         fullName.trim().length > 0 &&
@@ -315,7 +319,8 @@ export default function GuestConfirmReservation() {
                 checkIn,
                 checkOut: isShort ? checkIn : checkOut,
                 guests,
-                total,
+                total: roomsTotal,
+                damageFee: Number(payload?.damage_fee ?? 0),
                 phone,
                 stayType,
                 rooms: isMultiple ? draftRooms : undefined,
@@ -797,6 +802,8 @@ export default function GuestConfirmReservation() {
                                 )}
                             </div>
                         </div>
+
+
 
                         <div className="rounded-2xl bg-[#eaf3ea] px-4 py-3.5 mb-5 flex items-center justify-between">
                             <span className="font-semibold text-[#0d2e1f] text-sm">

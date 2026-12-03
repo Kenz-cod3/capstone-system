@@ -11,6 +11,7 @@ interface StatCardProps {
     trend?: "up" | "down" | "neutral";
     kind?: "money" | "percent" | "count";
     rounded?: Rounded;
+    description?: string;
 }
 
 const roundedClasses: Record<Rounded, string> = {
@@ -30,6 +31,7 @@ export default function StatCard({
     trend = "neutral",
     kind = "count",
     rounded = "xl",
+    description,
 }: StatCardProps) {
     const isMoney = kind === "money";
     const isPercent = kind === "percent";
@@ -51,25 +53,29 @@ export default function StatCard({
         <div
             className={`bg-white ${roundedClasses[rounded] || roundedClasses.xl} p-4 border border-gray-200 shadow-sm hover:shadow-md transition flex flex-col`}
         >
-            {/* TOP */}
-            <div className="flex justify-end min-h-[22px]">
-                <div
-                    className={`flex items-center gap-1 text-xs font-medium rounded-full px-2 py-0.5 ${
-                        !change ? "hidden" : badgeColor
-                    }`}
-                >
-                    {trend === "up" ? (
-                        <ArrowUpRight className="h-3 w-3" />
-                    ) : trend === "down" ? (
-                        <ArrowDownRight className="h-3 w-3" />
-                    ) : null}
-                    {change}
-                </div>
+            {/* TITLE + CHANGE (stays at the top) */}
+            <div className="flex items-start justify-between gap-2">
+                <p className="min-w-0 truncate text-xs text-gray-500">
+                    {label}
+                </p>
+
+                {change && (
+                    <span
+                        className={`flex items-center gap-0.5 text-[10px] leading-none font-medium rounded-full px-1.5 py-0.5 shrink-0 whitespace-nowrap ${badgeColor}`}
+                    >
+                        {trend === "up" ? (
+                            <ArrowUpRight className="h-2.5 w-2.5" />
+                        ) : trend === "down" ? (
+                            <ArrowDownRight className="h-2.5 w-2.5" />
+                        ) : null}
+                        {change}
+                    </span>
+                )}
             </div>
 
             {/* VALUE */}
-            <div className="mt-1">
-                <p className="text-2xl relative top-6 font-semibold text-gray-800">
+            <div className="mt-3 flex flex-1 flex-col">
+                <p className="text-2xl font-semibold text-gray-800">
                     {isPlaceholder ? (
                         "---------"
                     ) : (
@@ -85,7 +91,11 @@ export default function StatCard({
                     )}
                 </p>
 
-                <p className="text-xs text-gray-500 relative top-3">{label}</p>
+                {description && (
+                    <p className="mt-auto pt-2 text-[11px] text-gray-400 leading-snug">
+                        {description}
+                    </p>
+                )}
             </div>
         </div>
     );

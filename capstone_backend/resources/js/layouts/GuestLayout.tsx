@@ -20,7 +20,6 @@ import {
     Download,
     MessageCircle,
     RefreshCw,
-    AlertTriangle,
 } from "lucide-react";
 import ChatBox from "@/components/AdminComponents/ChatBox";
 import SettingsModal from "@/components/AdminComponents/SettingsModal";
@@ -164,30 +163,7 @@ export default function GuestLayout() {
         useState<boolean>(false);
     const isFirstLoad = useRef(true);
 
-    // ── UNSETTLED DAMAGE FEES ──
-    const [unsettledCount, setUnsettledCount] = useState<number>(0);
-    const [unsettledTotal, setUnsettledTotal] = useState<number>(0);
 
-    useEffect(() => {
-        if (!user?.id) return;
-        let cancelled = false;
-
-        api.get("/incidents/my-unsettled")
-            .then((res) => {
-                if (cancelled) return;
-                const list: { damage_cost: string | number | null }[] =
-                    Array.isArray(res.data) ? res.data : [];
-                setUnsettledCount(list.length);
-                setUnsettledTotal(
-                    list.reduce((s, i) => s + Number(i.damage_cost || 0), 0),
-                );
-            })
-            .catch(() => {});
-
-        return () => {
-            cancelled = true;
-        };
-    }, [user?.id, location.pathname]);
 
     const timeAgo = (dateString: string): string => {
         const now = new Date();
@@ -419,11 +395,7 @@ export default function GuestLayout() {
                     <div className="flex items-center justify-between h-20 gap-10">
                         {/* Logo + brand */}
                         <Link
-                            to={
-                                isDamageFeePage
-                                    ? "/guest/damage-fees"
-                                    : "/guest-dashboard"
-                            }
+                            to="/guest-dashboard"
                             className="relative right-3 flex items-center gap-3 shrink-0"
                         >
                             <div className="w-14 h-14 rounded-full bg-[#0d2e1f] shadow-md flex items-center justify-center shrink-0">
@@ -460,7 +432,7 @@ export default function GuestLayout() {
                           reverses the same way when you navigate back.
                         */}
                         <nav
-                            className={`${isDamageFeePage ? "hidden" : "hidden md:flex"} items-center justify-center gap-1 shrink-0 transition-all duration-500 ease-in-out ${
+                            className={`hidden md:flex items-center justify-center gap-1 shrink-0 transition-all duration-500 ease-in-out ${
                                 hideSearchAndCenterNav ? "grow" : "grow-0"
                             }`}
                         >
@@ -507,7 +479,7 @@ export default function GuestLayout() {
                         {/* Right icons */}
                         <div className="hidden md:flex items-center gap-3 shrink-0">
                             <div
-                                className={`relative notif-dropdown ${isDamageFeePage ? "hidden" : ""}`}
+                                className="relative notif-dropdown"
                             >
                                 <button
                                     onClick={(e) => {
@@ -791,36 +763,11 @@ export default function GuestLayout() {
                 </div>
             </header>
 
-            {/* ── UNSETTLED DAMAGE FEE BANNER ── */}
-            {unsettledCount > 0 &&
-                location.pathname !== "/guest/damage-fees" && (
-                    <div className="bg-red-50 border-b border-red-200">
-                        <div className="max-w-[100rem] mx-auto px-4 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
-                            <p className="flex items-center gap-2 text-sm text-red-700">
-                                <AlertTriangle className="w-4 h-4 shrink-0" />
-                                You have an unsettled damage fee
-                                {unsettledTotal > 0 &&
-                                    ` of ₱${unsettledTotal.toLocaleString(
-                                        "en-PH",
-                                        {
-                                            minimumFractionDigits: 2,
-                                        },
-                                    )}`}
-                                . Please pay it before booking again.
-                            </p>
-                            <Link
-                                to="/guest/damage-fees"
-                                className="px-4 py-1.5 rounded-full bg-red-600 text-white text-xs font-semibold hover:bg-red-700 transition-colors"
-                            >
-                                Pay now
-                            </Link>
-                        </div>
-                    </div>
-                )}
+
 
             {/* ── MOBILE BOTTOM NAV — fixed tab bar, mobile only ── */}
             <nav
-                className={`${isDamageFeePage ? "hidden" : "md:hidden flex"} fixed bottom-0 inset-x-0 z-50 bg-white border-t border-gray-100 items-stretch`}
+                className="md:hidden flex fixed bottom-0 inset-x-0 z-50 bg-white border-t border-gray-100 items-stretch"
                 style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
             >
                 {NAV_TABS.map((tab) => {

@@ -143,6 +143,7 @@ const AdminLayout = ({
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     const [isSettingsOpen, setIsSettingsOpen] = useState(false);
     const [isTransitioning, setIsTransitioning] = useState(false);
+    const [loggingOut, setLoggingOut] = useState(false);
 
     const [messages, setMessages] = useState<any[]>([]);
     const [chatFilter, setChatFilter] = useState<
@@ -334,7 +335,10 @@ const AdminLayout = ({
     }, []);
 
     const handleLogout = async () => {
+        if (loggingOut) return;
+
         NProgress.start();
+        setLoggingOut(true);
 
         try {
             await api.post("/auth/logout");
@@ -2022,10 +2026,27 @@ const AdminLayout = ({
                                 </DropdownMenuItem> */}
                                 <DropdownMenuItem
                                     onClick={handleLogout}
-                                    className="text-red-600 focus:bg-transparent focus:outline-none focus:ring-0 data-[highlighted]:bg-red-50 data-[highlighted]:text-red-700 select-none"
+                                    disabled={loggingOut}
+                                    className="text-red-600 focus:bg-transparent focus:outline-none focus:ring-0 data-[highlighted]:bg-red-50 data-[highlighted]:text-red-700 select-none disabled:cursor-not-allowed disabled:opacity-70"
                                 >
-                                    <LogOut className="mr-2 h-4 w-4 text-red-500" />
-                                    <span className="text-red-600">Logout</span>
+                                    {loggingOut ? (
+                                        <>
+                                            <span
+                                                aria-hidden="true"
+                                                className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-red-500/30 border-t-red-500"
+                                            />
+                                            <span className="text-red-600">
+                                                Logging out...
+                                            </span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <LogOut className="mr-2 h-4 w-4 text-red-500" />
+                                            <span className="text-red-600">
+                                                Logout
+                                            </span>
+                                        </>
+                                    )}
                                 </DropdownMenuItem>
                             </DropdownMenuContent>
                         </DropdownMenu>
@@ -2132,10 +2153,25 @@ const AdminLayout = ({
                             </button>
                             <button
                                 onClick={handleLogout}
-                                className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-red-600 hover:bg-red-50 transition-colors"
+                                disabled={loggingOut}
+                                className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-red-600 hover:bg-red-50 transition-colors disabled:cursor-not-allowed disabled:opacity-70"
                             >
-                                <LogOut className="h-4 w-4" />
-                                <span className="text-sm">Logout</span>
+                                {loggingOut ? (
+                                    <>
+                                        <span
+                                            aria-hidden="true"
+                                            className="h-4 w-4 animate-spin rounded-full border-2 border-red-500/30 border-t-red-500"
+                                        />
+                                        <span className="text-sm">
+                                            Logging out...
+                                        </span>
+                                    </>
+                                ) : (
+                                    <>
+                                        <LogOut className="h-4 w-4" />
+                                        <span className="text-sm">Logout</span>
+                                    </>
+                                )}
                             </button>
                         </div>
                     </div>

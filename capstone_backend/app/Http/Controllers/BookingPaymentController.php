@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use App\Services\DamagePaymentService;
 
 class BookingPaymentController extends Controller
 {
@@ -151,6 +152,8 @@ class BookingPaymentController extends Controller
                 'received_by' =>     Auth::id(),
                 'payment_date' =>    now(),
             ]);
+
+            DamagePaymentService::settleChargedForBooking($booking);
 
             if ($shift) {
 
@@ -351,8 +354,9 @@ class BookingPaymentController extends Controller
                 str_pad($nextNumber, 6, '0', STR_PAD_LEFT);
 
             // Current Shift
-            $shift = Shift::whereNull('closed_at')
-                ->latest()
+            $shift = Shift::where('opened_by', Auth::id())
+                ->whereNull('closed_at')
+                ->latest('opened_at')
                 ->first();
 
             // Create Refund Transaction

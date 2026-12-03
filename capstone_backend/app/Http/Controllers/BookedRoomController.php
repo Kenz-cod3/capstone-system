@@ -331,8 +331,18 @@ class BookedRoomController extends Controller
         }
 
         // May unsettled damage pa ang guest
+        $unpaidChargedFee = $booking && RoomIncident::where('charged_booking_id', $booking->id)
+            ->whereNull('settled_at')
+            ->exists();
+
+        if ($unpaidChargedFee) {
+            return 'Damage fee of ₱' . number_format((float) $booking->damage_fee, 2) .
+                ' must be paid before check-in.';
+        }
+
         $hasUnsettledDamage = $booking && RoomIncident::where('report_type', 'damaged')
             ->whereNull('settled_at')
+            ->whereNull('charged_booking_id')
             ->whereHas('booking', function ($q) use ($booking) {
                 if ($booking->walk_in_guest_id) {
                     $q->where('walk_in_guest_id', $booking->walk_in_guest_id);
@@ -973,6 +983,15 @@ class BookedRoomController extends Controller
             if (!empty($updateData)) {
                 $bookedRoom->update($updateData);
             }
+        }
+
+        if (isset($updateData['subtotal']) && $bookedRoom->booking) {
+            $bookedRoom->booking->update([
+                'total_price' => $bookedRoom->booking->bookedRooms()
+                    ->whereNull('archived_at')
+                    ->whereNotIn('status', ['cancelled', 'refunded'])
+                    ->sum('subtotal'),
+            ]);
         }
 
         broadcast(new DashboardUpdated())->toOthers();

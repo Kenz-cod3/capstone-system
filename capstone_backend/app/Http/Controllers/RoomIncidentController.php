@@ -6,6 +6,7 @@ use App\Events\DashboardUpdated;
 use App\Events\NotificationCreated;
 use App\Models\BookedRoom;
 use App\Models\Notification;
+use App\Models\BookingPayment;
 use App\Models\Room;
 use App\Models\RoomIncident;
 use App\Models\User;
@@ -103,7 +104,6 @@ class RoomIncidentController extends Controller
                         $c->whereRaw("CONCAT(first_name, ' ', last_name) like ?", [$like]))
                         ->orWhereHas('booking', function ($b) use ($like) {
                             $b->where('booking_reference', 'like', $like)
-                                ->orWhere('guest_name', 'like', $like)
                                 ->orWhereHas('user', fn($u) =>
                                 $u->whereRaw("CONCAT(first_name, ' ', last_name) like ?", [$like]))
                                 ->orWhereHas('walkInGuest', fn($g) =>
@@ -120,7 +120,17 @@ class RoomIncidentController extends Controller
             ->get(['room_incident_id', 'user_id'])
             ->groupBy('room_incident_id');
 
-        $reports->getCollection()->transform(function ($r) use ($notified) {
+        // Bayad na kasama sa booking (settled_via = 'booking'): walang row na may incident_id,
+        // kaya kunin ang payment ng charged booking
+        $chargedPayments = BookingPayment::with('receiver:id,first_name,last_name')
+            ->whereIn('booking_id', $reports->pluck('charged_booking_id')->filter())
+            ->where('payment_status', 'paid')
+            ->whereNull('incident_id')
+            ->orderBy('id')
+            ->get()
+            ->groupBy('booking_id');
+
+        $reports->getCollection()->transform(function ($r) use ($notified, $chargedPayments) {
             $guestUserId = $r->booking?->user_id;
 
             $r->setAttribute(
@@ -128,6 +138,13 @@ class RoomIncidentController extends Controller
                 (bool) ($guestUserId
                     && $notified->get($r->id, collect())->contains('user_id', $guestUserId))
             );
+
+            if (!$r->payment && $r->charged_booking_id) {
+                $r->setRelation(
+                    'payment',
+                    $chargedPayments->get($r->charged_booking_id)?->first()
+                );
+            }
 
             return $r;
         });
@@ -197,7 +214,7 @@ class RoomIncidentController extends Controller
             ->whereNull('settled_at')
             ->whereHas('booking', fn($q) => $q->where('user_id', $request->user()->id))
             ->latest('reported_at')
-            ->get(['id', 'room_id', 'booking_id', 'note', 'damage_cost', 'photos', 'reported_at'])
+            ->get(['id', 'room_id', 'booking_id', 'charged_booking_id', 'note', 'damage_cost', 'photos', 'reported_at'])
             ->map(function ($incident) {
                 $photos = $incident->photos;
 
@@ -444,7 +461,7 @@ class RoomIncidentController extends Controller
                 $message .= " Note from the front desk: {$extraMessage}";
             }
 
-            $message .= ' Please contact the front desk for more information.';
+            $message .= ' This fee will be added automatically to your next booking payment.';
         } else {
             $title   = 'Item Found in Your Room';
             $message = "An item was found in Room {$roomNumber} after your stay"
@@ -484,13 +501,13 @@ class RoomIncidentController extends Controller
         try {
             Http::post('https://exp.host/--/api/v2/push/send', [
                 'to'        => $guest->expo_push_token,
-                'title'     => 'Damage fee due',
-                'body'      => 'Please settle ₱' . number_format($report->damage_cost, 2)
-                    . ' before making a new booking.',
+                'title'     => 'Damage fee reported',
+                'body'      => 'A damage fee of ₱' . number_format($report->damage_cost, 2)
+                    . ' will be added to your next booking payment.',
                 'sound'     => 'default',
                 'channelId' => 'bookings',
                 'data'      => [
-                    'type'        => 'incident_fee',
+                    'type'        => 'damage_fee_info',
                     'incident_id' => $report->id,
                 ],
             ]);
@@ -754,6 +771,12 @@ class RoomIncidentController extends Controller
 
         if ($incident->report_type !== 'damaged' || $incident->settled_at) {
             return response()->json(['message' => 'Nothing to pay.'], 409);
+        }
+
+        if ($incident->charged_booking_id) {
+            return response()->json([
+                'message' => 'This damage fee is already included in a booking. Pay it with that booking.'
+            ], 409);
         }
 
         if (!$incident->booking_id) {

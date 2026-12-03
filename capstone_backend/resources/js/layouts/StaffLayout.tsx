@@ -51,6 +51,7 @@ import logo from "../../images/logo1.png";
 import NProgress from "nprogress";
 import "nprogress/nprogress.css";
 import ShiftContext from "@/components/StaffComponents/ShiftContext";
+import { toast } from "sonner";
 
 function NotificationGuestAvatar({
     src,
@@ -127,6 +128,7 @@ const StaffLayout = ({
     const [isCloseShiftModalOpen, setIsCloseShiftModalOpen] = useState(false);
     const [currentShift, setCurrentShift] = useState<any>(null);
     const [closingShift, setClosingShift] = useState(false);
+    const [loggingOut, setLoggingOut] = useState(false);
 
     const [messages, setMessages] = useState<any[]>([]);
     const [chatFilter, setChatFilter] = useState<"all" | "guest" | "admin">(
@@ -397,7 +399,11 @@ const StaffLayout = ({
     //     }
     // };
     const handleLogout = async () => {
+        if (loggingOut) return;
+
         try {
+            setLoggingOut(true);
+
             const response = await api.get("/shift/current");
 
             if (response.data?.id) {
@@ -423,6 +429,8 @@ const StaffLayout = ({
 
             console.log(err);
             alert(err.response?.data?.message || "Unable to check your shift.");
+        } finally {
+            setLoggingOut(false);
         }
     };
 
@@ -444,33 +452,49 @@ const StaffLayout = ({
         }, 200);
     };
 
-    const handleCloseShiftAndLogout = async () => {
-        if (!currentShift) return;
+    const handleCloseShiftAndLogout = async (closedCash: number) => {
+        if (!currentShift || closingShift) return;
 
         try {
             setClosingShift(true);
 
-            // Close shift
+            // Close shift first.
             await api.post(`/shift/close/${currentShift.id}`, {
-                closed_cash: Number(
-                    currentShift.drawer_cash ?? currentShift.expected_cash ?? 0,
-                ),
+                closed_cash: closedCash,
             });
 
-            setIsCloseShiftModalOpen(false);
-            setCurrentShift(null);
-
-            // Logout
-            await api.post("/auth/logout");
-
-            finishLogout();
+            // Logout while the modal stays open so the spinner + "Closing..."
+            // label remain visible until the session is actually cleared.
+            try {
+                await api.post("/auth/logout");
+            } catch (logoutError) {
+                console.log(logoutError);
+            }
         } catch (err: any) {
             console.log(err);
 
-            alert(err.response?.data?.message || "Failed to close shift.");
-        } finally {
-            setClosingShift(false);
+            const message = String(err.response?.data?.message || "");
+            const alreadyClosed =
+                err.response?.status === 400 &&
+                message.toLowerCase().includes("already closed");
+
+            // If the shift was already closed (e.g. a previous request
+            // succeeded but the response was lost), continue with logout.
+            if (!alreadyClosed) {
+                setClosingShift(false);
+                alert(message || "Failed to close shift.");
+                return;
+            }
         }
+
+        // Success path — kept outside the try/catch so a toast issue can
+        // never be mistaken for a failed shift close.
+        toast.success("Shift closed successfully. Logging out...");
+
+        // Give the toast a moment to be seen before redirecting.
+        setTimeout(() => {
+            finishLogout();
+        }, 700);
     };
 
     const handleNavigation = (href: string) => {
@@ -1622,12 +1646,27 @@ const StaffLayout = ({
                                     </DropdownMenuItem>
                                     <DropdownMenuItem
                                         onClick={handleLogout}
-                                        className="text-red-400 focus:bg-transparent focus:outline-none focus:ring-0 data-[highlighted]:bg-red-900/30 data-[highlighted]:text-white select-none"
+                                        disabled={loggingOut}
+                                        className="text-red-400 focus:bg-transparent focus:outline-none focus:ring-0 data-[highlighted]:bg-red-900/30 data-[highlighted]:text-white select-none disabled:cursor-not-allowed disabled:opacity-70"
                                     >
-                                        <LogOut className="mr-2 h-4 w-4 text-red-400" />
-                                        <span className="text-red-400">
-                                            Logout
-                                        </span>
+                                        {loggingOut ? (
+                                            <>
+                                                <span
+                                                    aria-hidden="true"
+                                                    className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-red-400/40 border-t-red-400"
+                                                />
+                                                <span className="text-red-400">
+                                                    Logging out...
+                                                </span>
+                                            </>
+                                        ) : (
+                                            <>
+                                                <LogOut className="mr-2 h-4 w-4 text-red-400" />
+                                                <span className="text-red-400">
+                                                    Logout
+                                                </span>
+                                            </>
+                                        )}
                                     </DropdownMenuItem>
                                 </DropdownMenuContent>
                             </DropdownMenu>
@@ -1884,6 +1923,7 @@ const StaffLayout = ({
                     shift={currentShift}
                     onClose={() => setIsCloseShiftModalOpen(false)}
                     onLogout={handleCloseShiftAndLogout}
+                    loading={closingShift}
                 />
 
                 <Dialog

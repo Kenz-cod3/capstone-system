@@ -420,6 +420,13 @@ const RangePicker = ({
             "hover:bg-emerald-200 hover:text-emerald-900 hover:scale-105",
             "aria-disabled:hover:bg-transparent aria-disabled:hover:text-gray-400 aria-disabled:hover:scale-100",
         ].join(" "),
+        day_button: [
+            "data-[selected-single=true]:bg-emerald-500 data-[selected-single=true]:text-white",
+            "data-[range-start=true]:bg-emerald-500 data-[range-start=true]:text-white",
+            "data-[range-end=true]:bg-emerald-500 data-[range-end=true]:text-white",
+            "data-[range-middle=true]:bg-emerald-100 data-[range-middle=true]:text-emerald-900",
+            "group-data-[focused=true]/day:border-emerald-400 group-data-[focused=true]/day:ring-emerald-400/40",
+        ].join(" "),
         day_selected:
             "bg-emerald-500 text-white hover:bg-emerald-600 hover:text-white shadow-md shadow-emerald-200 scale-105 font-semibold rounded-full",
         day_today:
@@ -1424,7 +1431,7 @@ export default function RevenueChart({
                     <p className="text-xs text-gray-400 mt-0.5">
                         {activeRange === "custom" && isLoadingRange
                             ? "Loading data..."
-                            : getRangeSubtext(activeRange)}
+                            : `Revenue, expenses & profit · ${getRangeSubtext(activeRange)}`}
                     </p>
                 </div>
                 {role === "admin" ? (
@@ -1557,7 +1564,6 @@ export default function RevenueChart({
                         }}
                     >
                         <CartesianGrid
-                            strokeDasharray="3 3"
                             stroke="#f1f5f9"
                             vertical={false}
                         />
@@ -1590,7 +1596,6 @@ export default function RevenueChart({
                             cursor={{
                                 stroke: "#cbd5e1",
                                 strokeWidth: 1,
-                                strokeDasharray: "3 3",
                             }}
                             formatter={(value: any, name: any) => [
                                 `₱${Number(value)?.toLocaleString() || 0}`,
@@ -1632,6 +1637,8 @@ export default function RevenueChart({
                             }
                             activeDot={{ r: 5, strokeWidth: 0 }}
                             connectNulls={true}
+                            animationDuration={400}
+                            animationEasing="ease-out"
                         />
                         <Line
                             type="monotone"
@@ -1646,6 +1653,8 @@ export default function RevenueChart({
                             }
                             activeDot={{ r: 5, strokeWidth: 0 }}
                             connectNulls={true}
+                            animationDuration={400}
+                            animationEasing="ease-out"
                         />
                         <Line
                             type="monotone"
@@ -1660,6 +1669,8 @@ export default function RevenueChart({
                             }
                             activeDot={{ r: 5, strokeWidth: 0 }}
                             connectNulls={true}
+                            animationDuration={400}
+                            animationEasing="ease-out"
                         />
                     </LineChart>
                 </ResponsiveContainer>

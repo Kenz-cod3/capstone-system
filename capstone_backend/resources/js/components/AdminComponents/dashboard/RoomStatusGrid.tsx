@@ -1,7 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import CountUp from "react-countup";
 
 // ---- Animation variants ----
 // Container staggers each room cell so they animate in one by one
@@ -362,61 +361,47 @@ export default function RoomStatusGrid({ rooms = [] }: any) {
     const slots = Array.from({ length: itemsPerPage });
     const theme = hovered ? getTooltipTheme(hovered.room.status) : null;
 
-    // Count rooms with active checkout countdowns for stats
-    const roomsWithCountdown = rooms.filter(
-        (room: any) => room.expected_checkout_at && room.status === "occupied",
-    ).length;
-
     return (
         <div className="bg-white rounded-2xl p-5 text-gray-800 shadow-sm border border-gray-200 flex flex-col h-full">
-            {/* HEADER with countdown stats */}
-            <div className="flex justify-between items-center mb-3 flex-wrap gap-2">
-                <h2 className="text-lg font-semibold">Room Status Panel</h2>
+            {/* HEADER */}
+            <div className="mb-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <h2 className="text-lg font-semibold shrink-0">
+                        Room Status Panel
+                    </h2>
 
-                {roomsWithCountdown > 0 && (
-                    <div className="flex items-center gap-2 text-sm bg-amber-50 px-3 py-1 rounded-full border border-amber-200">
-                        <span className="relative flex h-2 w-2">
-                            <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
+                    <div className="flex gap-x-4 gap-y-1 text-sm flex-wrap items-center justify-end ml-auto">
+                        <span className="flex items-center gap-2 text-gray-600">
+                            <span className="w-2 h-2 bg-emerald-500 rounded-full"></span>
+                            Available
                         </span>
-                        <span className="text-amber-700 font-medium">
-                            {/* preserveValue = counts from the previous number, same idea as StatCard */}
-                            <CountUp
-                                end={roomsWithCountdown}
-                                duration={1}
-                                preserveValue
-                            />{" "}
-                            checkout
-                            {roomsWithCountdown > 1 ? "s" : ""} counting down
+                        {/* <span className="flex items-center gap-2 text-gray-600">
+                            <span className="w-2 h-2 bg-amber-400 rounded-full"></span>
+                            Reserved
+                        </span> */}
+                        <span className="flex items-center gap-2 text-gray-600">
+                            <span className="w-2 h-2 bg-blue-500 rounded-full"></span>
+                            Occupied
+                        </span>
+                        <span className="flex items-center gap-2 text-gray-600">
+                            <span className="w-2 h-2 bg-yellow-500 rounded-full"></span>
+                            Cleaning
+                        </span>
+                        <span className="flex items-center gap-2 text-gray-600">
+                            <span className="w-2 h-2 bg-purple-500 rounded-full"></span>
+                            Queued
+                        </span>
+                        <span className="flex items-center gap-2 text-gray-600">
+                            <span className="w-2 h-2 bg-red-500 rounded-full"></span>
+                            Maintenance
                         </span>
                     </div>
-                )}
-
-                <div className="flex gap-4 text-sm flex-wrap">
-                    <span className="flex items-center gap-2 text-gray-600">
-                        <span className="w-2 h-2 bg-emerald-500 rounded-full"></span>
-                        Available
-                    </span>
-                    {/* <span className="flex items-center gap-2 text-gray-600">
-                        <span className="w-2 h-2 bg-amber-400 rounded-full"></span>
-                        Reserved
-                    </span> */}
-                    <span className="flex items-center gap-2 text-gray-600">
-                        <span className="w-2 h-2 bg-blue-500 rounded-full"></span>
-                        Occupied
-                    </span>
-                    <span className="flex items-center gap-2 text-gray-600">
-                        <span className="w-2 h-2 bg-yellow-500 rounded-full"></span>
-                        Cleaning
-                    </span>
-                    <span className="flex items-center gap-2 text-gray-600">
-                        <span className="w-2 h-2 bg-purple-500 rounded-full"></span>
-                        Queued
-                    </span>
-                    <span className="flex items-center gap-2 text-gray-600">
-                        <span className="w-2 h-2 bg-red-500 rounded-full"></span>
-                        Maintenance
-                    </span>
                 </div>
+
+                <p className="text-xs text-gray-400 mt-0.5">
+                    Live availability, housekeeping, and maintenance status of
+                    every room.
+                </p>
             </div>
 
             {/* GRID */}

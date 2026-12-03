@@ -13,6 +13,7 @@ import api from "@/services/api";
 
 interface Incident {
     id: number;
+    charged_booking_id?: number | null;
     damage_cost: string | number | null;
     note?: string | null;
     description?: string | null;
@@ -137,6 +138,12 @@ export default function GuestDamageFees() {
     const total = fees.reduce((s, f) => s + Number(f.damage_cost || 0), 0);
 
     const handlePay = async (f: Incident) => {
+        // Na-charge na sa isang booking: doon babayaran, hindi hiwalay
+        if (f.charged_booking_id) {
+            navigate(`/guest/bookings/${f.charged_booking_id}`);
+            return;
+        }
+
         try {
             setPayingId(f.id);
             setError("");
@@ -297,7 +304,9 @@ export default function GuestDamageFees() {
                                 ) : (
                                     <QrCode className="w-4 h-4" />
                                 )}
-                                Pay via QR Ph
+                                {f.charged_booking_id
+                                    ? "View booking to pay"
+                                    : "Pay via QR Ph"}
                             </button>
                         </div>
                     );

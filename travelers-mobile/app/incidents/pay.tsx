@@ -222,7 +222,7 @@ export default function PayIncident() {
   const total = incidents.reduce((s, i) => s + Number(i.damage_cost || 0), 0);
 
   // guest still owes something -> lock the screen (no back / no leaving)
-  const locked = !active && total > 0;
+  const locked = false; // optional na lang ang screen na ito, hindi na forced
 
   // ---------------------------------------------------------
   // FETCH UNSETTLED DAMAGES
@@ -277,20 +277,6 @@ export default function PayIncident() {
     return () => clearInterval(t);
   }, [active, fetchIncidents]);
 
-  // everything settled -> auto leave (cash payment at front desk)
-  useEffect(() => {
-    if (loading || active) return;
-    if (payingRef.current || settledRef.current) return; // don't double-alert
-
-    if (incidents.length === 0 && hadUnpaidRef.current) {
-      hadUnpaidRef.current = false;
-      setViewer(null);
-
-      Alert.alert("All settled", "You can book again.", [
-        { text: "OK", onPress: () => router.replace(HOME_ROUTE) },
-      ]);
-    }
-  }, [incidents, loading, active]);
 
   // ---------------------------------------------------------
   // ANDROID BACK BUTTON
@@ -453,11 +439,7 @@ export default function PayIncident() {
           </Text>
         )}
 
-        {locked && (
-          <Text className="text-[#c9a96e] text-[11px] mt-2 leading-4">
-            Please settle your damage fee before making a new booking.
-          </Text>
-        )}
+
       </View>
 
       {loading ? (

@@ -83,7 +83,7 @@ class PayMongoController extends Controller
                 ->where('payment_status', 'paid')
                 ->sum('amount');
 
-            $due = (float) $booking->total_price - $alreadyPaid;
+            $due = (float) $booking->total_price + (float) $booking->damage_fee - $alreadyPaid;
 
             if ($due <= 0) {
                 return response()->json([
@@ -601,7 +601,7 @@ class PayMongoController extends Controller
                     ->where('payment_status', 'paid')
                     ->sum('amount');
 
-                if ($alreadyPaid >= (float) $booking->total_price) {
+                if ($alreadyPaid >= (float) $booking->total_price + (float) $booking->damage_fee) {
                     Log::warning('DUPLICATE PAYMENT: booking already fully paid. REFUND MANUALLY.', [
                         'booking_id'        => $booking->id,
                         'payment_reference' => $paymentReference,
@@ -688,6 +688,8 @@ class PayMongoController extends Controller
         // and the physical Room(s) to 'occupied'. Online bookings continue to
         // require manual staff confirmation.
         // ---------------------------------------------------------------------
+        \App\Services\DamagePaymentService::settleChargedForBooking($booking);
+
         $hasUnpaidLeg = BookingPayment::where('booking_id', $booking->id)
             ->whereIn('payment_status', ['pending', 'failed'])
             ->exists();
@@ -712,6 +714,7 @@ class PayMongoController extends Controller
         if ($shift) {
             $payments = BookingPayment::where('shift_id', $shift->id)
                 ->where('payment_status', 'paid')
+                ->where('payment_method', 'cash')
                 ->sum('amount');
 
             $payIn = CashTransaction::where('shift_id', $shift->id)
@@ -723,7 +726,11 @@ class PayMongoController extends Controller
                 ->sum('amount');
 
             $shift->update([
-                'expected_cash' => $shift->starting_cash + $payments + $payIn - $payOut,
+                'expected_cash' => $shift->starting_cash + $payments + $payIn - $payOut
+                    - BookingPayment::where('shift_id', $shift->id)
+                        ->where('payment_status', 'refunded')
+                        ->where('payment_method', 'cash')
+                        ->sum('amount'),
             ]);
         }
 
@@ -934,6 +941,10 @@ class PayMongoController extends Controller
         Log::info('Computed Signature', [
             'expected' => $expectedSignature,
         ]);
+
+        if (! $signature) {
+            return false;
+        }
 
         return hash_equals($expectedSignature, $signature);
     }

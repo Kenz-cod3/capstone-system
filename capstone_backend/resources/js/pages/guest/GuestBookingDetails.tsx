@@ -102,6 +102,7 @@ interface BookingData {
     id: number;
     booking_reference: string;
     total_price: number;
+    damage_fee?: number | string;
     created_at?: string;
     user?: GuestUser | null;
     walk_in_guest?: GuestUser | null;
@@ -312,6 +313,8 @@ export default function GuestBookingDetails() {
         booking.payments?.[0];
     const isPaid = payment?.payment_status === "paid";
     const guest = booking.user || booking.walk_in_guest;
+    const damageFee = Number(booking.damage_fee || 0);
+    const grandTotal = Number(booking.total_price || 0) + damageFee;
 
     const rawStatus = (bookedRoom?.status || "pending")
         .toLowerCase()
@@ -766,8 +769,7 @@ export default function GuestBookingDetails() {
                                     </span>
                                     <span className="font-medium text-gray-900">
                                         {formatPrice(
-                                            payment?.amount ??
-                                                booking.total_price,
+                                            payment?.amount ?? grandTotal,
                                         )}
                                     </span>
                                 </div>
@@ -862,6 +864,29 @@ export default function GuestBookingDetails() {
                             )}
                         </div>
 
+                        {damageFee > 0 && (
+                            <div className="border-t border-gray-100 mt-4 pt-4 space-y-2 text-sm">
+                                <div className="flex justify-between">
+                                    <span className="text-gray-500">
+                                        Room total
+                                    </span>
+                                    <span className="font-medium text-gray-900">
+                                        {formatPrice(
+                                            Number(booking.total_price),
+                                        )}
+                                    </span>
+                                </div>
+                                <div className="flex justify-between">
+                                    <span className="text-amber-700">
+                                        Previous damage fee
+                                    </span>
+                                    <span className="font-medium text-amber-800">
+                                        {formatPrice(damageFee)}
+                                    </span>
+                                </div>
+                            </div>
+                        )}
+
                         <div className="border-t border-gray-100 mt-4 pt-4 flex items-center justify-between">
                             <div>
                                 <p className="text-xs text-gray-500">
@@ -871,7 +896,7 @@ export default function GuestBookingDetails() {
                                     className="text-2xl font-bold text-[#c9a96e]"
                                     style={{ fontFamily: "Georgia" }}
                                 >
-                                    {formatPrice(booking.total_price)}
+                                    {formatPrice(grandTotal)}
                                 </p>
                             </div>
                         </div>

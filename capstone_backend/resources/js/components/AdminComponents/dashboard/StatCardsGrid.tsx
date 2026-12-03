@@ -41,6 +41,7 @@ interface CardData {
     value: string;
     change: string;
     trend: "up" | "down" | "neutral";
+    description: string;
 }
 
 //---------ANIMATION VARIANTS---->
@@ -123,6 +124,9 @@ export default function StatCardsGrid({
             value: formatCurrency(stats?.revenue ?? 0),
             change: formatChange(stats?.revenue_change ?? 0),
             trend: getTrend(stats?.revenue_change ?? 0),
+            description: isStaff
+                ? "Revenue for this shift"
+                : "Revenue for this period",
         },
         {
             key: "expenses",
@@ -131,6 +135,9 @@ export default function StatCardsGrid({
             value: formatCurrency(stats?.expenses ?? 0),
             change: formatChange(stats?.expenses_change ?? 0),
             trend: getTrend(stats?.expenses_change ?? 0, true),
+            description: isStaff
+                ? "Expenses for this shift"
+                : "Expenses for this period",
         },
         {
             // Staff: Cash on Drawer (hindi profit). Admin: Total Profit.
@@ -142,6 +149,9 @@ export default function StatCardsGrid({
             ),
             change: formatChange(stats?.profit_change ?? 0),
             trend: getTrend(stats?.profit_change ?? 0),
+            description: isStaff
+                ? "Cash on hand for this shift"
+                : "Revenue left after expenses",
         },
         {
             key: "occupancy",
@@ -150,6 +160,7 @@ export default function StatCardsGrid({
             value: `${hideData ? 0 : (occupancy ?? 0)}`,
             change: "",
             trend: "neutral",
+            description: "Rooms currently occupied",
         },
         {
             key: "bookings",
@@ -158,6 +169,9 @@ export default function StatCardsGrid({
             value: (stats?.bookings ?? 0).toString(),
             change: "",
             trend: "neutral",
+            description: isStaff
+                ? "Bookings active this shift"
+                : "Bookings for this period",
         },
         {
             key: "guests",
@@ -166,6 +180,9 @@ export default function StatCardsGrid({
             value: (stats?.guests ?? 0).toString(),
             change: "",
             trend: "neutral",
+            description: isStaff
+                ? "Guests currently checked in"
+                : "Guests for this period",
         },
     ];
 
@@ -216,6 +233,7 @@ export default function StatCardsGrid({
                         change={stat.change}
                         trend={stat.trend}
                         rounded={cardRounded}
+                        description={stat.description}
                     />
                 </motion.div>
             ))}

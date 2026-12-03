@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo, useRef } from "react";
+import { Fragment, useEffect, useState, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import {
     useQuery,
@@ -7,42 +7,31 @@ import {
 } from "@tanstack/react-query";
 import debounce from "lodash/debounce";
 import {
-    MoreOutlined,
-    DeleteOutlined,
-    CheckCircleOutlined,
-    SearchOutlined,
-    HomeOutlined,
-    DollarOutlined,
-    TeamOutlined,
-    CalendarOutlined as CalendarIcon,
-    CheckOutlined,
-    CloseCircleOutlined,
-    SyncOutlined,
-    CopyOutlined,
-    FilterOutlined,
-    HistoryOutlined,
-    WarningOutlined,
-    FileTextOutlined,
-} from "@ant-design/icons";
-import {
-    Table,
-    Input,
-    Button,
-    message,
-    Modal,
-    Tag,
-    Dropdown,
-    Alert,
-    Typography,
-    Card,
-    Row,
-    Col,
-    Avatar,
-    Popover,
-} from "antd";
-import type { MenuProps } from "antd";
+    MoreHorizontal,
+    Trash2,
+    CheckCircle2,
+    Search,
+    Home,
+    DollarSign,
+    Users,
+    CalendarDays,
+    Check,
+    XCircle,
+    RefreshCw,
+    Copy,
+    Filter,
+    History,
+    AlertTriangle,
+    FileText,
+    Loader2,
+    ChevronLeft,
+    ChevronRight,
+    BedDouble,
+} from "lucide-react";
+import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 import api from "@/services/api";
-import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import ExtendStayModal, {
     ExtendStayTarget,
 } from "@/components/AdminComponents/booking/ExtendStayModal";
@@ -64,7 +53,83 @@ import AddOnsModal, {
 import AddRoomModal, {
     AddRoomTarget,
 } from "@/components/AdminComponents/booking/AddRoomModal";
-const { Title, Text } = Typography;
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from "@/components/ui/dialog";
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuSeparator,
+    DropdownMenuSub,
+    DropdownMenuSubContent,
+    DropdownMenuSubTrigger,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+    Popover,
+    PopoverContent,
+    PopoverTrigger,
+} from "@/components/ui/popover";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Label } from "@/components/ui/label";
+import {
+    RadioGroup,
+    RadioGroupItem,
+} from "@/components/ui/radio-group";
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Separator } from "@/components/ui/separator";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+
+// Sonner-backed replacement for antd's message API. Keeps the existing
+// call-sites readable while using the shadcn toast system.
+const message = {
+    success: (content: React.ReactNode) => toast.success(content),
+    error: (content: React.ReactNode) => toast.error(content),
+    warning: (content: React.ReactNode) => toast.warning(content),
+    info: (content: React.ReactNode) => toast.info(content),
+    loading: (content: React.ReactNode, _duration?: number) => {
+        const id = toast.loading(content);
+        return () => toast.dismiss(id);
+    },
+};
 
 // Dapat pareho ng LATE_CHECKOUT_GRACE_MINUTES sa BookedRoomController
 const LATE_CHECKOUT_GRACE_MINUTES = 60;
@@ -74,6 +139,14 @@ const MINT_GREEN_LIGHT = "#d1fae5";
 const MINT_GREEN_BG = "#ecfdf5";
 const MINT_GREEN_HOVER = "#059669";
 const MINT_GREEN_DARK = "#065f46";
+
+// ─── SHARED TABLE STYLES (match CashManagement) ───────────────────────────────
+const badgeBase =
+    "inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold capitalize";
+const thCls =
+    "px-3 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-500";
+const pageBtnCls =
+    "inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50";
 
 interface AddOn {
     id: number;
@@ -379,69 +452,54 @@ function GuestAvatar({
     initials: string;
     size?: number;
 }) {
-    const [status, setStatus] = useState<"loading" | "loaded" | "error">(
-        src ? "loading" : "error",
-    );
-    const imgRef = useRef<HTMLImageElement>(null);
-
-    useEffect(() => {
-        if (!src) {
-            setStatus("error");
-            return;
-        }
-        if (imgRef.current?.complete && imgRef.current.naturalWidth > 0) {
-            setStatus("loaded");
-        } else {
-            setStatus("loading");
-        }
-    }, [src]);
-
-    if (!src || status === "error") {
-        return (
-            <Avatar
-                style={{
-                    backgroundColor: MINT_GREEN_LIGHT,
-                    color: MINT_GREEN,
-                    fontSize: "10px",
-                    fontWeight: 600,
-                    flexShrink: 0,
-                }}
-                size={size}
-            >
+    return (
+        <Avatar
+            className="shrink-0"
+            style={{ width: size, height: size }}
+        >
+            {src ? <AvatarImage src={src} alt="" /> : null}
+            <AvatarFallback className="bg-emerald-50 text-[10px] font-semibold text-emerald-600">
                 {initials || "G"}
-            </Avatar>
-        );
-    }
+            </AvatarFallback>
+        </Avatar>
+    );
+}
+
+// ─── SMALL UI PIECES (match CashManagement) ─────────────────────────────────
+function StatCard({
+    icon,
+    tone,
+    label,
+    value,
+    sub,
+}: {
+    icon: React.ReactNode;
+    tone: "emerald" | "blue";
+    label: string;
+    value: string;
+    sub: string;
+}) {
+    const toneCls =
+        tone === "emerald"
+            ? "bg-emerald-100 text-emerald-700"
+            : "bg-blue-100 text-blue-700";
 
     return (
-        <div
-            style={{
-                position: "relative",
-                width: size,
-                height: size,
-                flexShrink: 0,
-            }}
-        >
-            {status === "loading" && (
-                <div
-                    className="avatar-skeleton"
-                    style={{ width: size, height: size }}
-                />
-            )}
-            <img
-                ref={imgRef}
-                src={src}
-                alt=""
-                onLoad={() => setStatus("loaded")}
-                onError={() => setStatus("error")}
-                style={{
-                    width: size,
-                    height: size,
-                    borderRadius: "50%",
-                    objectFit: "cover",
-                    display: status === "loaded" ? "block" : "none",
-                }}
-            />
+        <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div
+                className={`flex size-10 shrink-0 items-center justify-center rounded-xl ${toneCls}`}
+            >
+                {icon}
+            </div>
+            <div className="min-w-0">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                    {label}
+                </p>
+                <p className="truncate text-lg font-bold tabular-nums text-slate-900">
+                    {value}
+                </p>
+                <p className="text-[11px] text-slate-500">{sub}</p>
+            </div>
         </div>
     );
 }
@@ -449,7 +507,6 @@ function GuestAvatar({
 export default function Bookings() {
     const location = useLocation();
     const navigate = useNavigate();
-    const navigationType = useNavigationType();
 
     const [currentPage, setCurrentPage] = useState<number>(1);
     const [pageSize, setPageSize] = useState<number>(10);
@@ -514,6 +571,58 @@ export default function Bookings() {
 
     const anchorRef = useRef<HTMLDivElement>(null);
 
+    // Shadcn AlertDialog replacement for antd Modal.confirm / Modal.warning
+    type PromptState = {
+        kind: "confirm" | "warning";
+        title: React.ReactNode;
+        content?: React.ReactNode;
+        okText?: string;
+        cancelText?: string;
+        danger?: boolean;
+        width?: number;
+        onOk?: () => void | Promise<void>;
+    };
+    const [prompt, setPrompt] = useState<PromptState | null>(null);
+    const [promptBusy, setPromptBusy] = useState(false);
+
+    const Modal = {
+        confirm: (opts: {
+            title: React.ReactNode;
+            content?: React.ReactNode;
+            okText?: string;
+            cancelText?: string;
+            okButtonProps?: { danger?: boolean };
+            width?: number;
+            centered?: boolean;
+            icon?: React.ReactNode;
+            onOk?: () => void | Promise<void>;
+        }) =>
+            setPrompt({
+                kind: "confirm",
+                title: opts.title,
+                content: opts.content,
+                okText: opts.okText,
+                cancelText: opts.cancelText,
+                danger: opts.okButtonProps?.danger,
+                width: opts.width,
+                onOk: opts.onOk,
+            }),
+        warning: (opts: {
+            title: React.ReactNode;
+            content?: React.ReactNode;
+            okText?: string;
+            width?: number;
+            centered?: boolean;
+        }) =>
+            setPrompt({
+                kind: "warning",
+                title: opts.title,
+                content: opts.content,
+                okText: opts.okText,
+                width: opts.width,
+            }),
+    };
+
     const getRowKey = (record: BookingRow): React.Key =>
         groupMode === "booking"
             ? record.booking_reference || record.booked_room_id
@@ -536,54 +645,12 @@ export default function Bookings() {
         }
     }, [location.state]);
 
-    const tabContainerRef = useRef<HTMLDivElement>(null);
-    const activeTabRef = useRef<HTMLButtonElement>(null);
-    const [indicatorStyle, setIndicatorStyle] = useState<{
-        left: number;
-        width: number;
-    }>({ left: 0, width: 0 });
-
     useEffect(() => {
         setCurrentPage(1);
         setSearchText("");
         setFilterStatus("all");
         setFilterPaymentStatus("all");
         closeAllMenus();
-    }, [activeTab]);
-
-    // close the row-click popup when clicking outside of it
-    useEffect(() => {
-        if (!rowMenuOpen) return;
-
-        const handleOutside = (e: MouseEvent) => {
-            const t = e.target as HTMLElement;
-            // ignore clicks inside the popup (and its submenus like Check Out > Room 101)
-            if (
-                t.closest(
-                    ".row-click-dropdown, .ant-dropdown-menu-submenu, .ant-dropdown-menu-submenu-popup",
-                )
-            ) {
-                return;
-            }
-            setRowMenuOpen(false);
-            setRowMenuRecord(null);
-            setActiveRowKey(null);
-        };
-
-        document.addEventListener("mousedown", handleOutside);
-        return () => document.removeEventListener("mousedown", handleOutside);
-    }, [rowMenuOpen]);
-
-    useEffect(() => {
-        if (activeTabRef.current && tabContainerRef.current) {
-            const tabRect = activeTabRef.current.getBoundingClientRect();
-            const containerRect =
-                tabContainerRef.current.getBoundingClientRect();
-            setIndicatorStyle({
-                left: tabRect.left - containerRect.left,
-                width: tabRect.width,
-            });
-        }
     }, [activeTab]);
 
     useEffect(() => {
@@ -897,20 +964,20 @@ export default function Bookings() {
 
         const modalContent = (
             <div>
-                <Text style={{ fontSize: "11px" }}>
+                <p className="text-sm text-muted-foreground">
                     You are about to perform an override action:{" "}
-                    <strong>{actionName}</strong>
-                </Text>
+                    <strong className="text-foreground">{actionName}</strong>
+                </p>
                 {requiresReason && (
-                    <div style={{ marginTop: 14 }}>
-                        <Text style={{ fontSize: "11px" }}>
+                    <div className="mt-3.5">
+                        <p className="text-sm text-muted-foreground">
                             Reason for override (optional):
-                        </Text>
-                        <Input.TextArea
+                        </p>
+                        <Textarea
                             rows={3}
                             placeholder="Enter reason for this override action..."
                             onChange={(e) => (reason = e.target.value)}
-                            style={{ marginTop: 6, fontSize: "11px" }}
+                            className="mt-1.5 text-sm"
                         />
                     </div>
                 )}
@@ -1013,11 +1080,11 @@ export default function Bookings() {
                 okText: "Proceed",
                 cancelText: "Cancel",
                 content: (
-                    <Input.TextArea
+                    <Textarea
                         rows={3}
                         placeholder="Enter reason..."
                         onChange={(e) => (overrideReason = e.target.value)}
-                        style={{ fontSize: "11px" }}
+                        className="text-sm"
                     />
                 ),
                 onOk: () => runBusy(() => action(overrideReason)),
@@ -1658,7 +1725,9 @@ export default function Bookings() {
             if (error?.response?.data?.requires_manual_refund_confirmation) {
                 Modal.confirm({
                     title: "Manual Refund Confirmation Required",
-                    icon: <WarningOutlined style={{ color: "#faad14" }} />,
+                    icon: (
+                        <AlertTriangle className="size-4 text-amber-500" />
+                    ),
                     width: 480,
                     centered: true,
                     content: (
@@ -1678,11 +1747,11 @@ export default function Bookings() {
                                     completed.
                                 </li>
                             </ol>
-                            <Text type="danger" strong>
+                            <p className="font-semibold text-destructive">
                                 This action will mark the payment as refunded in
                                 the system. Please ensure the guest has already
                                 received the refund before proceeding.
-                            </Text>
+                            </p>
                         </div>
                     ),
                     okText: "Confirm Manual Refund",
@@ -1793,14 +1862,13 @@ export default function Bookings() {
             title: "Permanent Deletion",
             content: (
                 <div>
-                    <Text type="danger" style={{ fontSize: "11px" }}>
+                    <p className="font-semibold text-destructive">
                         ⚠️ This action cannot be undone!
-                    </Text>
-                    <br />
-                    <Text style={{ fontSize: "11px" }}>
+                    </p>
+                    <p className="mt-1 text-sm text-muted-foreground">
                         Are you sure you want to permanently delete this
                         booking?
-                    </Text>
+                    </p>
                 </div>
             ),
             okText: "Delete Forever",
@@ -2010,763 +2078,258 @@ export default function Bookings() {
         }
     };
 
-    const getActionMenu = (
+    const renderActionMenu = (
         record: BookingRow,
         type: string,
         includeGoToDetails = false,
-    ): MenuProps => {
-        const items: MenuProps["items"] = [];
+    ) => {
+        const groupedRooms = (record as any)._groupedRooms as
+            | BookingRow[]
+            | undefined;
+        const isGroupedMultiRoom =
+            groupMode === "booking" && (groupedRooms?.length ?? 0) > 1;
+        const isPaid = record.payments?.[0]?.payment_status === "paid";
+        const isAdmin = userRole?.toLowerCase() === "admin";
+        const checkedInRooms =
+            groupedRooms?.filter((r) => r.status === "checked_in") ?? [];
 
-        if (includeGoToDetails) {
-            items.push({
-                key: "go_to_details",
-                label: (
-                    <span>
-                        <FileTextOutlined style={{ marginRight: 8 }} />
-                        Go to Details
-                    </span>
-                ),
-                onClick: () => goToDetails(record),
-            });
-            items.push({ type: "divider" });
-        }
+        return (
+            <>
+                {includeGoToDetails && (
+                    <>
+                        <DropdownMenuItem onSelect={() => goToDetails(record)}>
+                            <FileText className="size-4" />
+                            Go to Details
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                    </>
+                )}
 
-        if (type === "active") {
-            if (record.status === "pending") {
-                const isPaid = record.payments?.[0]?.payment_status === "paid";
+                {type === "active" && (
+                    <>
+                        {record.status === "pending" && (
+                            <>
+                                <DropdownMenuItem
+                                    disabled={!isPaid}
+                                    onSelect={() =>
+                                        isPaid &&
+                                        handleUpdateStatus(
+                                            record.booked_room_id,
+                                            "confirmed",
+                                            "Confirm Booking",
+                                        )
+                                    }
+                                >
+                                    <Check className="size-4" />
+                                    {isPaid
+                                        ? "Confirm"
+                                        : "Confirm (payment pending)"}
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                    variant="destructive"
+                                    onSelect={() =>
+                                        handleUpdateStatus(
+                                            record.booked_room_id,
+                                            "cancelled",
+                                            "Cancel Booking",
+                                        )
+                                    }
+                                >
+                                    <XCircle className="size-4" />
+                                    Cancel Booking
+                                </DropdownMenuItem>
+                            </>
+                        )}
 
-                items.push(
-                    {
-                        key: "confirm",
-                        label: isPaid ? "Confirm" : "Confirm (payment pending)",
-                        disabled: !isPaid,
-                        onClick: () =>
-                            isPaid &&
-                            handleUpdateStatus(
-                                record.booked_room_id,
-                                "confirmed",
-                                "Confirm Booking",
-                            ),
-                    },
-                    {
-                        key: "cancel",
-                        label: "Cancel Booking",
-                        danger: true,
-                        onClick: () =>
-                            handleUpdateStatus(
-                                record.booked_room_id,
-                                "cancelled",
-                                "Cancel Booking",
-                            ),
-                    },
-                );
-            }
+                        {record.status === "confirmed" && (
+                            <>
+                                <DropdownMenuItem
+                                    onSelect={() => handleCheckInAction(record)}
+                                >
+                                    <CheckCircle2 className="size-4" />
+                                    Check In
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                    variant="destructive"
+                                    onSelect={() =>
+                                        handleUpdateStatus(
+                                            record.booked_room_id,
+                                            "cancelled",
+                                            "Cancel Booking",
+                                        )
+                                    }
+                                >
+                                    <XCircle className="size-4" />
+                                    Cancel Booking
+                                </DropdownMenuItem>
+                            </>
+                        )}
 
-            if (record.status === "confirmed") {
-                items.push(
-                    {
-                        key: "checkin",
-                        label: "Check In",
-                        onClick: () => handleCheckInAction(record),
-                    },
-                    {
-                        key: "cancel",
-                        label: "Cancel Booking",
-                        danger: true,
-                        onClick: () =>
-                            handleUpdateStatus(
-                                record.booked_room_id,
-                                "cancelled",
-                                "Cancel Booking",
-                            ),
-                    },
-                );
-            }
+                        {isGroupedMultiRoom ? (
+                            checkedInRooms.length > 0 && (
+                                <>
+                                    <DropdownMenuSub>
+                                        <DropdownMenuSubTrigger>
+                                            <CheckCircle2 className="size-4" />
+                                            Check Out
+                                        </DropdownMenuSubTrigger>
+                                        <DropdownMenuSubContent className="ring-0">
+                                            {checkedInRooms.map((r) => (
+                                                <DropdownMenuItem
+                                                    key={`checkout-${r.booked_room_id}`}
+                                                    onSelect={() =>
+                                                        handleCheckoutAction(r)
+                                                    }
+                                                >
+                                                    Room{" "}
+                                                    {r.room?.room_number ??
+                                                        r.booked_room_id}
+                                                </DropdownMenuItem>
+                                            ))}
+                                        </DropdownMenuSubContent>
+                                    </DropdownMenuSub>
+                                    <DropdownMenuSub>
+                                        <DropdownMenuSubTrigger>
+                                            <BedDouble className="size-4" />
+                                            Add-ons
+                                        </DropdownMenuSubTrigger>
+                                        <DropdownMenuSubContent className="ring-0">
+                                            {checkedInRooms.map((r) => (
+                                                <DropdownMenuItem
+                                                    key={`addons-${r.booked_room_id}`}
+                                                    onSelect={() =>
+                                                        handleAddOns(r)
+                                                    }
+                                                >
+                                                    Room{" "}
+                                                    {r.room?.room_number ??
+                                                        r.booked_room_id}
+                                                </DropdownMenuItem>
+                                            ))}
+                                        </DropdownMenuSubContent>
+                                    </DropdownMenuSub>
+                                </>
+                            )
+                        ) : record.status === "checked_in" ? (
+                            <>
+                                <DropdownMenuItem
+                                    onSelect={() => handleCheckoutAction(record)}
+                                >
+                                    <CheckCircle2 className="size-4" />
+                                    Check Out
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                    onSelect={() => handleExtend(record)}
+                                >
+                                    <CalendarDays className="size-4" />
+                                    Extend Stay
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                    onSelect={() => handleAddOns(record)}
+                                >
+                                    <BedDouble className="size-4" />
+                                    Add-ons
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                    variant="destructive"
+                                    onSelect={() => handleRefund(record)}
+                                >
+                                    <RefreshCw className="size-4" />
+                                    Refund Room
+                                </DropdownMenuItem>
+                            </>
+                        ) : null}
 
-            const groupedRooms = (record as any)._groupedRooms as
-                | BookingRow[]
-                | undefined;
-            const isGroupedMultiRoom =
-                groupMode === "booking" && (groupedRooms?.length ?? 0) > 1;
+                        {["pending", "confirmed", "checked_in"].includes(
+                            record.status,
+                        ) && (
+                            <DropdownMenuItem
+                                onSelect={() => handleAddRoom(record)}
+                            >
+                                <Home className="size-4" />
+                                Add Room
+                            </DropdownMenuItem>
+                        )}
 
-            if (isGroupedMultiRoom) {
-                const checkedInRooms = groupedRooms!.filter(
-                    (r) => r.status === "checked_in",
-                );
+                        {record.status === "cancelled" && (
+                            <DropdownMenuItem
+                                variant="destructive"
+                                onSelect={() => handleRefund(record)}
+                            >
+                                <RefreshCw className="size-4" />
+                                Refund Room
+                            </DropdownMenuItem>
+                        )}
 
-                if (checkedInRooms.length > 0) {
-                    items.push({
-                        key: "checkout-group",
-                        label: "Check Out",
-                        children: checkedInRooms.map((r) => ({
-                            key: `checkout-${r.booked_room_id}`,
-                            label: `Room ${
-                                r.room?.room_number ?? r.booked_room_id
-                            }`,
-                            onClick: () => handleCheckoutAction(r),
-                        })),
-                    });
+                        {isAdmin && (
+                            <>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
+                                    variant="destructive"
+                                    onSelect={() => handleDeleteAction(record)}
+                                >
+                                    <Trash2 className="size-4" />
+                                    Move to Trash
+                                </DropdownMenuItem>
+                            </>
+                        )}
+                    </>
+                )}
 
-                    items.push({
-                        key: "addons-group",
-                        label: "Add-ons",
-                        children: checkedInRooms.map((r) => ({
-                            key: `addons-${r.booked_room_id}`,
-                            label: `Room ${
-                                r.room?.room_number ?? r.booked_room_id
-                            }`,
-                            onClick: () => handleAddOns(r),
-                        })),
-                    });
-                }
-            } else if (record.status === "checked_in") {
-                items.push(
-                    {
-                        key: "checkout",
-                        label: "Check Out",
-                        onClick: () => handleCheckoutAction(record),
-                    },
-                    {
-                        key: "extend",
-                        label: "Extend Stay",
-                        onClick: () => handleExtend(record),
-                    },
-                    {
-                        key: "addons",
-                        label: "Add-ons",
-                        onClick: () => handleAddOns(record),
-                    },
-                    {
-                        key: "refund",
-                        label: "Refund Room",
-                        danger: true,
-                        onClick: () => handleRefund(record),
-                    },
-                );
-            }
+                {type === "history" && isAdmin && (
+                    <DropdownMenuItem
+                        variant="destructive"
+                        onSelect={() => handleDeleteAction(record)}
+                    >
+                        <Trash2 className="size-4" />
+                        Move to Trash
+                    </DropdownMenuItem>
+                )}
 
-            if (
-                ["pending", "confirmed", "checked_in"].includes(record.status)
-            ) {
-                items.push({
-                    key: "add_room",
-                    label: "Add Room",
-                    onClick: () => handleAddRoom(record),
-                });
-            }
-
-            if (record.status === "cancelled") {
-                items.push({
-                    key: "refund",
-                    label: "Refund Room",
-                    danger: true,
-                    onClick: () => handleRefund(record),
-                });
-            }
-
-            if (userRole?.toLowerCase() === "admin") {
-                items.push({
-                    key: "trash",
-                    label: "Move to Trash",
-                    danger: true,
-                    onClick: () => handleDeleteAction(record),
-                });
-            }
-        } else if (type === "history") {
-            if (userRole?.toLowerCase() === "admin") {
-                items.push({
-                    key: "trash",
-                    label: "Move to Trash",
-                    danger: true,
-                    onClick: () => handleDeleteAction(record),
-                });
-            }
-        } else if (type === "trash") {
-            items.push(
-                {
-                    key: "restore",
-                    label: "Restore",
-                    onClick: () => {
-                        if (userRole === "staff") {
-                            Modal.warning({
-                                title: "Access Restricted",
-                                content:
-                                    "Only administrators can restore bookings.",
-                                okText: "OK",
-                                centered: true,
-                            });
-                            return;
-                        }
-                        runBusy(() => handleRestore(record));
-                    },
-                },
-                {
-                    key: "delete",
-                    label: "Delete Forever",
-                    danger: true,
-                    onClick: () => {
-                        if (userRole === "staff") {
-                            Modal.warning({
-                                title: "Access Restricted",
-                                content:
-                                    "Only administrators can permanently delete bookings.",
-                                okText: "OK",
-                                centered: true,
-                            });
-                            return;
-                        }
-                        handleForceDelete(record);
-                    },
-                },
-            );
-        }
-
-        return { items };
+                {type === "trash" && (
+                    <>
+                        <DropdownMenuItem
+                            onSelect={() => {
+                                if (userRole === "staff") {
+                                    Modal.warning({
+                                        title: "Access Restricted",
+                                        content:
+                                            "Only administrators can restore bookings.",
+                                        okText: "OK",
+                                    });
+                                    return;
+                                }
+                                runBusy(() => handleRestore(record));
+                            }}
+                        >
+                            <RefreshCw className="size-4" />
+                            Restore
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                            variant="destructive"
+                            onSelect={() => {
+                                if (userRole === "staff") {
+                                    Modal.warning({
+                                        title: "Access Restricted",
+                                        content:
+                                            "Only administrators can permanently delete bookings.",
+                                        okText: "OK",
+                                    });
+                                    return;
+                                }
+                                handleForceDelete(record);
+                            }}
+                        >
+                            <Trash2 className="size-4" />
+                            Delete Forever
+                        </DropdownMenuItem>
+                    </>
+                )}
+            </>
+        );
     };
 
-    const columns = [
-        {
-            title: (
-                <span
-                    style={{
-                        fontSize: "10px",
-                        fontWeight: 600,
-                        color: "#64748b",
-                        textTransform: "uppercase",
-                        letterSpacing: "0.5px",
-                    }}
-                >
-                    Booking Reference
-                </span>
-            ),
-            key: "booking_id",
-            width: "14%",
-            render: (_: any, record: BookingRow) => (
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <div>
-                        <Text
-                            strong
-                            style={{ fontSize: "12px", color: "#0f172a" }}
-                        >
-                            {record.booking_reference}
-                        </Text>
-                        <br />
-                        <Text type="secondary" style={{ fontSize: "8.5px" }}>
-                            Booked on{" "}
-                            {formatDate(
-                                record.created_at || record.check_in_date,
-                            )}
-                        </Text>
-                    </div>
-                    <Button
-                        type="text"
-                        size="small"
-                        icon={
-                            <CopyOutlined
-                                style={{ fontSize: "12px", color: "#94a3b8" }}
-                            />
-                        }
-                        onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            copyToClipboard(record.booking_reference);
-                        }}
-                        onMouseDown={(e) => e.stopPropagation()}
-                        style={{ padding: "2px 4px", height: "auto" }}
-                    />
-                </div>
-            ),
-        },
-        {
-            title: (
-                <span
-                    style={{
-                        fontSize: "10px",
-                        fontWeight: 600,
-                        color: "#64748b",
-                        textTransform: "uppercase",
-                        letterSpacing: "0.5px",
-                    }}
-                >
-                    Guest
-                </span>
-            ),
-            key: "guest",
-            width: "16%",
-            render: (_: any, record: BookingRow) => {
-                const name = getGuestName(record);
-                const initials = name
-                    .split(" ")
-                    .map((n) => n[0])
-                    .join("")
-                    .toUpperCase()
-                    .slice(0, 2);
-                let phone: string | undefined;
-                const avatarUrl = record.user?.avatar_url || undefined;
-
-                if (record.user) {
-                    phone = record.user.contact_number;
-                } else if (record.walk_in_guest) {
-                    phone = record.walk_in_guest.contact_number;
-                }
-
-                return (
-                    <div
-                        style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 8,
-                        }}
-                    >
-                        <GuestAvatar
-                            src={avatarUrl}
-                            initials={initials}
-                            size={28}
-                        />
-                        <div>
-                            <Text
-                                strong
-                                style={{ fontSize: "11px", color: "#0f172a" }}
-                            >
-                                {name}
-                            </Text>
-                            {phone && (
-                                <div
-                                    style={{
-                                        fontSize: "8.5px",
-                                        color: "#64748b",
-                                    }}
-                                >
-                                    {phone}
-                                </div>
-                            )}
-                        </div>
-                    </div>
-                );
-            },
-        },
-        {
-            title: (
-                <span
-                    style={{
-                        fontSize: "10px",
-                        fontWeight: 600,
-                        color: "#64748b",
-                        textTransform: "uppercase",
-                        letterSpacing: "0.5px",
-                    }}
-                >
-                    Room
-                </span>
-            ),
-            key: "room",
-            width: "8%",
-            render: (_: any, record: BookingRow) => (
-                <div>
-                    <Text strong style={{ fontSize: "12px", color: "#0f172a" }}>
-                        {record.room?.room_number ?? "N/A"}
-                    </Text>
-                    <br />
-                    <Text type="secondary" style={{ fontSize: "8.5px" }}>
-                        {record.room?.room_type?.type_name || "-"}
-                    </Text>
-                </div>
-            ),
-        },
-        {
-            title: (
-                <span
-                    style={{
-                        fontSize: "10px",
-                        fontWeight: 600,
-                        color: "#64748b",
-                        textTransform: "uppercase",
-                        letterSpacing: "0.5px",
-                    }}
-                >
-                    Status
-                </span>
-            ),
-            key: "status",
-            width: "13%",
-            render: (_: any, record: BookingRow) => {
-                const statusMap: Record<
-                    string,
-                    {
-                        color: string;
-                        bg: string;
-                        label: string;
-                        icon: React.ReactNode;
-                    }
-                > = {
-                    pending: {
-                        color: "#faad14",
-                        bg: "#fff7e6",
-                        label: "PENDING",
-                        icon: <SyncOutlined style={{ fontSize: "10px" }} />,
-                    },
-                    confirmed: {
-                        color: MINT_GREEN,
-                        bg: MINT_GREEN_BG,
-                        label: "CONFIRMED",
-                        icon: <CheckOutlined style={{ fontSize: "10px" }} />,
-                    },
-                    checked_in: {
-                        color: "#1890ff",
-                        bg: "#e6f7ff",
-                        label: "CHECKED IN",
-                        icon: (
-                            <CheckCircleOutlined style={{ fontSize: "10px" }} />
-                        ),
-                    },
-                    checked_out: {
-                        color: "#8c8c8c",
-                        bg: "#f5f5f5",
-                        label: "CHECKED OUT",
-                        icon: <CheckOutlined style={{ fontSize: "10px" }} />,
-                    },
-                    cancelled: {
-                        color: "#ff4d4f",
-                        bg: "#fff1f0",
-                        label: "CANCELLED",
-                        icon: (
-                            <CloseCircleOutlined style={{ fontSize: "10px" }} />
-                        ),
-                    },
-                    refunded: {
-                        color: "#722ed1",
-                        bg: "#f9f0ff",
-                        label: "REFUNDED",
-                        icon: <CheckOutlined style={{ fontSize: "10px" }} />,
-                    },
-                };
-                const defaultStatus = {
-                    color: "#faad14",
-                    bg: "#fff7e6",
-                    label: "PENDING",
-                    icon: <SyncOutlined style={{ fontSize: "10px" }} />,
-                };
-                const status =
-                    statusMap[record.status as string] || defaultStatus;
-                return (
-                    <div
-                        style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 4,
-                            padding: "6px 10px",
-                            borderRadius: "4px",
-                            backgroundColor: status.bg,
-                            color: status.color,
-                            fontSize: "8.5px",
-                            fontWeight: 600,
-                            letterSpacing: "0.5px",
-                        }}
-                    >
-                        {status.icon}
-                        {status.label}
-                    </div>
-                );
-            },
-        },
-        {
-            title: (
-                <span
-                    style={{
-                        fontSize: "10px",
-                        fontWeight: 600,
-                        color: "#64748b",
-                        textTransform: "uppercase",
-                        letterSpacing: "0.5px",
-                    }}
-                >
-                    Stay Type
-                </span>
-            ),
-            key: "stay_type",
-            width: "10%",
-            render: (_: any, record: BookingRow) => {
-                const type = record.room?.pivot?.stay_type ?? record.stay_type;
-                const isWalkIn = record.booking_type === "walk_in";
-                return (
-                    <div>
-                        <Tag
-                            color={type === "short_stay" ? "purple" : "cyan"}
-                            style={{
-                                fontSize: "8.5px",
-                                borderRadius: "3px",
-                                padding: "1px 8px",
-                                margin: 0,
-                                lineHeight: 1.5,
-                            }}
-                        >
-                            {type === "short_stay" ? "Short Stay" : "Overnight"}
-                        </Tag>
-                        <br />
-                        <Text type="secondary" style={{ fontSize: "8.5px" }}>
-                            {isWalkIn ? "Walk-in" : "Online"}
-                        </Text>
-                    </div>
-                );
-            },
-        },
-        {
-            title: (
-                <span
-                    style={{
-                        fontSize: "10px",
-                        fontWeight: 600,
-                        color: "#64748b",
-                        textTransform: "uppercase",
-                        letterSpacing: "0.5px",
-                    }}
-                >
-                    Check In
-                </span>
-            ),
-            key: "check_in",
-            width: "10%",
-            render: (_: any, record: BookingRow) => {
-                const d = getCheckInDisplay(record);
-                return (
-                    <div>
-                        {record.status === "pending" && (
-                            <Text
-                                type="secondary"
-                                style={{
-                                    fontSize: "8px",
-                                    textTransform: "uppercase",
-                                    letterSpacing: "0.3px",
-                                    display: "block",
-                                    marginBottom: 2,
-                                }}
-                            >
-                                {d.label}
-                            </Text>
-                        )}
-                        <Text style={{ fontSize: "11px", color: "#0f172a" }}>
-                            {d.date}
-                        </Text>
-                        <br />
-                        <Text type="secondary" style={{ fontSize: "8.5px" }}>
-                            {d.time}
-                        </Text>
-                    </div>
-                );
-            },
-        },
-        {
-            title: (
-                <span
-                    style={{
-                        fontSize: "10px",
-                        fontWeight: 600,
-                        color: "#64748b",
-                        textTransform: "uppercase",
-                        letterSpacing: "0.5px",
-                    }}
-                >
-                    Check Out
-                </span>
-            ),
-            key: "check_out",
-            width: "10%",
-            render: (_: any, record: BookingRow) => {
-                const d = getCheckOutDisplay(record);
-                return (
-                    <div>
-                        {d.date !== "-" && (
-                            <Text
-                                type="secondary"
-                                style={{
-                                    fontSize: "8px",
-                                    textTransform: "uppercase",
-                                    letterSpacing: "0.3px",
-                                    display: "block",
-                                    marginBottom: 2,
-                                }}
-                            >
-                                {d.label}
-                            </Text>
-                        )}
-                        <Text style={{ fontSize: "11px", color: "#0f172a" }}>
-                            {d.date}
-                        </Text>
-                        <br />
-                        <Text type="secondary" style={{ fontSize: "8.5px" }}>
-                            {d.time}
-                        </Text>
-                    </div>
-                );
-            },
-        },
-        {
-            title: (
-                <span
-                    style={{
-                        fontSize: "10px",
-                        fontWeight: 600,
-                        color: "#64748b",
-                        textTransform: "uppercase",
-                        letterSpacing: "0.5px",
-                    }}
-                >
-                    Payment
-                </span>
-            ),
-            key: "payment",
-            width: "8%",
-            render: (_: any, record: BookingRow) => {
-                const payment =
-                    record.payments?.find((p) => p.payment_status === "paid") ??
-                    record.payments?.[0];
-
-                const status = payment?.payment_status ?? "pending";
-                const color = status === "paid" ? "green" : "orange";
-                const icon =
-                    status === "paid" ? (
-                        <CheckCircleOutlined style={{ fontSize: "10px" }} />
-                    ) : (
-                        <SyncOutlined style={{ fontSize: "10px" }} />
-                    );
-                return (
-                    <Tag
-                        color={color}
-                        style={{
-                            fontSize: "8.5px",
-                            borderRadius: "3px",
-                            padding: "1px 10px",
-                            fontWeight: 500,
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 4,
-                        }}
-                    >
-                        {icon}
-                        {status.toUpperCase()}
-                    </Tag>
-                );
-            },
-        },
-        {
-            title: (
-                <span
-                    style={{
-                        fontSize: "10px",
-                        fontWeight: 600,
-                        color: "#64748b",
-                        textTransform: "uppercase",
-                        letterSpacing: "0.5px",
-                    }}
-                >
-                    Amount
-                </span>
-            ),
-            key: "amount",
-            width: "8%",
-            render: (_: any, record: BookingRow) => {
-                const addOnTotal =
-                    record.booking_add_ons?.reduce(
-                        (sum, addon) => sum + Number(addon.subtotal ?? 0),
-                        0,
-                    ) ?? 0;
-                const total = Number(record.subtotal) + addOnTotal;
-                const earlyFee = Number(record.early_checkin_fee ?? 0);
-                return (
-                    <div>
-                        <Text
-                            strong
-                            style={{
-                                color: MINT_GREEN,
-                                fontSize: "12px",
-                                fontWeight: 700,
-                            }}
-                        >
-                            ₱
-                            {total.toLocaleString(undefined, {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                            })}
-                        </Text>
-                        {earlyFee > 0 && (
-                            <div
-                                style={{
-                                    fontSize: "8.5px",
-                                    color: "#0e7490",
-                                    marginTop: 2,
-                                }}
-                            >
-                                incl. ₱
-                                {earlyFee.toLocaleString(undefined, {
-                                    minimumFractionDigits: 2,
-                                    maximumFractionDigits: 2,
-                                })}{" "}
-                                early fee
-                            </div>
-                        )}
-                    </div>
-                );
-            },
-        },
-        {
-            title: (
-                <span
-                    style={{
-                        fontSize: "10px",
-                        fontWeight: 600,
-                        color: "#64748b",
-                        textTransform: "uppercase",
-                        letterSpacing: "0.5px",
-                    }}
-                >
-                    Action
-                </span>
-            ),
-            key: "action",
-            width: "6%",
-            align: "center" as const,
-            render: (_: any, record: BookingRow) => {
-                const key = getRowKey(record);
-                return (
-                    <div onClick={(e) => e.stopPropagation()}>
-                        <Dropdown
-                            menu={getActionMenu(record, activeTab, true)}
-                            trigger={["click"]}
-                            open={dotsMenuKey === key}
-                            onOpenChange={(open) => {
-                                if (open) {
-                                    // close the row-click popup first
-                                    setRowMenuOpen(false);
-                                    setRowMenuRecord(null);
-                                    setDotsMenuKey(key);
-                                    setActiveRowKey(key);
-                                } else {
-                                    setDotsMenuKey((cur) =>
-                                        cur === key ? null : cur,
-                                    );
-                                    setActiveRowKey((cur) =>
-                                        cur === key ? null : cur,
-                                    );
-                                }
-                            }}
-                        >
-                            <Button
-                                type="text"
-                                icon={<MoreOutlined />}
-                                size="small"
-                                style={{ fontSize: "14px" }}
-                            />
-                        </Dropdown>
-                    </div>
-                );
-            },
-        },
-    ];
-
-    // ----------------------------------------------------------------
-    // Row click -> action dropdown aligned at cursor + row highlight
-    // Double click -> go straight to details
-    // ----------------------------------------------------------------
+    // Row click -> action menu aligned at cursor; double click -> details
     const rowProps = (record: BookingRow) => {
         const bookedRoom = record.booked_rooms?.find(
             (br) => br.id === record.booked_room_id,
@@ -2779,13 +2342,11 @@ export default function Bookings() {
                 if (
                     target.closest("button") ||
                     target.closest("a") ||
-                    target.closest(".ant-dropdown-trigger") ||
-                    target.closest(".anticon-copy")
+                    target.closest('[data-slot="dropdown-menu-trigger"]')
                 ) {
                     return;
                 }
 
-                // close any open 3-dot menu before opening the row popup
                 setDotsMenuKey(null);
 
                 const opensUpward = e.clientY > window.innerHeight * 0.6;
@@ -2794,8 +2355,6 @@ export default function Bookings() {
                 setRowMenuRecord(record);
                 setRowMenuPos({ x: e.clientX, y: e.clientY });
                 setRowMenuOpen(true);
-
-                // Highlight the clicked row (use the rowKey value)
                 setActiveRowKey(getRowKey(record));
             },
             onDoubleClick: () => {
@@ -2804,479 +2363,741 @@ export default function Bookings() {
             },
             className:
                 overdueDays >= 3
-                    ? "critical-overdue-row"
+                    ? "bg-red-50/60"
                     : overdueDays >= 1
-                      ? "warning-overdue-row"
-                      : "clickable-row",
+                      ? "bg-amber-50/60"
+                      : "",
         };
     };
 
-    // Row class name: adds the highlight when this row is the active one
-    const getRowClassName = (record: BookingRow): string =>
-        activeRowKey === getRowKey(record) ? "row-active-highlight" : "";
+    const isRowActive = (record: BookingRow): boolean =>
+        activeRowKey === getRowKey(record);
 
-    const renderTable = () => (
-        <Table<BookingRow>
-            className="premium-table"
-            columns={columns}
-            dataSource={groupMode === "booking" ? groupedTableData : tableData}
-            rowKey={(record) =>
-                groupMode === "booking"
-                    ? record.booking_reference || record.booked_room_id
-                    : record.booked_room_id
-            }
-            rowClassName={getRowClassName}
-            loading={bookingQuery.isLoading}
-            size="middle"
-            bordered={false}
-            pagination={false}
-            onRow={rowProps}
-            expandable={
-                groupMode === "booking"
-                    ? {
-                          rowExpandable: (record: any) =>
-                              (record._groupedRooms?.length ?? 0) > 1,
-                          expandedRowRender: (record: any) => (
-                              <div style={{ padding: "4px 0" }}>
-                                  {record._groupedRooms.map((r: BookingRow) => (
-                                      <div
-                                          key={r.booked_room_id}
-                                          style={{
-                                              display: "flex",
-                                              justifyContent: "space-between",
-                                              fontSize: 11,
-                                              padding: "4px 8px",
-                                          }}
-                                      >
-                                          <span>
-                                              Room {r.room?.room_number} (
-                                              {r.room?.room_type?.type_name})
-                                          </span>
-                                          <span>
-                                              ₱
-                                              {Number(
-                                                  r.subtotal,
-                                              ).toLocaleString(undefined, {
-                                                  minimumFractionDigits: 2,
-                                              })}
-                                          </span>
-                                      </div>
-                                  ))}
-                              </div>
-                          ),
-                      }
-                    : undefined
-            }
-        />
-    );
+    const statusBadge = (status: string) => {
+        const map: Record<string, { className: string; label: string }> = {
+            pending: {
+                className: "border-amber-200 bg-amber-50 text-amber-700",
+                label: "Pending",
+            },
+            confirmed: {
+                className: "border-emerald-200 bg-emerald-50 text-emerald-700",
+                label: "Confirmed",
+            },
+            checked_in: {
+                className: "border-blue-200 bg-blue-50 text-blue-700",
+                label: "Checked In",
+            },
+            checked_out: {
+                className: "border-slate-200 bg-slate-100 text-slate-600",
+                label: "Checked Out",
+            },
+            cancelled: {
+                className: "border-red-200 bg-red-50 text-red-700",
+                label: "Cancelled",
+            },
+            refunded: {
+                className: "border-violet-200 bg-violet-50 text-violet-700",
+                label: "Refunded",
+            },
+        };
+        const s = map[status] ?? map.pending!;
+        return <span className={cn(badgeBase, s.className)}>{s.label}</span>;
+    };
+
+    // ── Data Table with Integrated Header and Search Toolbar ─────────────
+    const renderTableSection = () => {
+        const rows =
+            groupMode === "booking" ? groupedTableData : tableData;
+
+        return (
+            <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                {/* Section header + toolbar */}
+                <div className="flex flex-col gap-4 border-b border-slate-100 px-4 py-4 sm:px-6 md:flex-row md:items-center md:justify-between">
+                    <div>
+                        <h1 className="text-lg font-bold tracking-tight text-slate-900 uppercase">
+                            Booking List
+                        </h1>
+                        <p className="mt-0.5 text-sm text-slate-500">
+                            Manage and track all reservations
+                        </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                        {/* By Room / By Booking toggle */}
+                        <div className="flex h-9 items-center gap-1 rounded-lg border border-slate-200 bg-white p-1 shadow-sm">
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setGroupMode("room")}
+                                className={cn(
+                                    "h-7 rounded-md px-3 text-xs font-medium transition-all",
+                                    groupMode === "room"
+                                        ? "bg-slate-100 text-slate-900"
+                                        : "text-slate-500 hover:bg-transparent hover:text-slate-900"
+                                )}
+                            >
+                                By Room
+                            </Button>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setGroupMode("booking")}
+                                className={cn(
+                                    "h-7 rounded-md px-3 text-xs font-medium transition-all",
+                                    groupMode === "booking"
+                                        ? "bg-slate-100 text-slate-900"
+                                        : "text-slate-500 hover:bg-transparent hover:text-slate-900"
+                                )}
+                            >
+                                By Booking
+                            </Button>
+                        </div>
+
+                        {/* Search Input */}
+                        <div className="relative">
+                            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-slate-400" />
+                            <Input
+                                placeholder="Search by name, ID, or type..."
+                                value={searchInput}
+                                onChange={(e) => {
+                                    const value = e.target.value;
+                                    setSearchInput(value);
+                                    debouncedSearch(value);
+                                }}
+                                className="h-9 w-[280px] rounded-lg border border-slate-200 bg-white pl-8 pr-3 text-xs text-slate-700 shadow-sm placeholder:text-slate-400 hover:border-slate-300 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                            />
+                        </div>
+
+                        {/* Filter Button/Popover */}
+                        <Popover
+                            open={filterPopoverOpen}
+                            onOpenChange={setFilterPopoverOpen}
+                        >
+                            <PopoverTrigger asChild>
+                                <Button
+                                    variant={hasFilter ? "default" : "outline"}
+                                    className={cn(
+                                        "h-9 gap-2 rounded-lg shadow-sm",
+                                        hasFilter
+                                            ? "bg-emerald-600 hover:bg-emerald-700 border-transparent text-white"
+                                            : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50",
+                                    )}
+                                >
+                                    <Filter className="size-4" />
+                                    {hasFilter && (
+                                        <span className="flex size-4 items-center justify-center rounded-full bg-white text-[9px] font-semibold text-emerald-600">
+                                            {getFilterBadge()}
+                                        </span>
+                                    )}
+                                </Button>
+                            </PopoverTrigger>
+                            <PopoverContent
+                                align="end"
+                                className="w-56 rounded-lg border border-slate-200 bg-white p-1.5 shadow-md ring-0 focus:outline-none focus-visible:outline-none"
+                            >
+                                {renderFilterContent()}
+                            </PopoverContent>
+                        </Popover>
+                    </div>
+                </div>
+
+                {/* Column header + table body */}
+                {bookingQuery.isLoading ? (
+                    <div className="p-4">
+                        <div className="space-y-3">
+                            {Array.from({ length: 6 }).map((_, i) => (
+                                <Skeleton key={i} className="h-12 w-full" />
+                            ))}
+                        </div>
+                    </div>
+                ) : rows.length === 0 ? (
+                    <div className="p-12 text-center">
+                        <p className="text-sm text-slate-500">
+                            No bookings found.
+                        </p>
+                    </div>
+                ) : (
+                    <div className="overflow-x-auto">
+                        <Table>
+                            <TableHeader className="bg-slate-50 border-b border-slate-200">
+                                <TableRow className="hover:bg-transparent">
+                                    <TableHead className={cn(thCls, "w-[14%]")}>
+                                        Booking Reference
+                                    </TableHead>
+                                    <TableHead className={cn(thCls, "w-[16%]")}>
+                                        Guest
+                                    </TableHead>
+                                    <TableHead className={cn(thCls, "w-[8%]")}>
+                                        Room
+                                    </TableHead>
+                                    <TableHead className={cn(thCls, "w-[13%]")}>
+                                        Status
+                                    </TableHead>
+                                    <TableHead className={cn(thCls, "w-[10%]")}>
+                                        Stay Type
+                                    </TableHead>
+                                    <TableHead className={cn(thCls, "w-[10%]")}>
+                                        Check In
+                                    </TableHead>
+                                    <TableHead className={cn(thCls, "w-[10%]")}>
+                                        Check Out
+                                    </TableHead>
+                                    <TableHead className={cn(thCls, "w-[8%]")}>
+                                        Payment
+                                    </TableHead>
+                                    <TableHead className={cn(thCls, "w-[8%]")}>
+                                        Amount
+                                    </TableHead>
+                                    <TableHead
+                                        className={cn(thCls, "w-[3%] text-center")}
+                                    >
+                                        Action
+                                    </TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {rows.map((record) => {
+                                    const grouped = (record as any)
+                                        ._groupedRooms as
+                                        | BookingRow[]
+                                        | undefined;
+                                    const expandable =
+                                        groupMode === "booking" &&
+                                        (grouped?.length ?? 0) > 1;
+                                    const row = rowProps(record);
+                                    const name = getGuestName(record);
+                                    const initials = name
+                                        .split(" ")
+                                        .map((n) => n[0])
+                                        .join("")
+                                        .toUpperCase()
+                                        .slice(0, 2);
+                                    const avatarUrl =
+                                        record.user?.avatar_url || undefined;
+                                    const phone =
+                                        record.user?.contact_number ??
+                                        record.walk_in_guest?.contact_number;
+                                    const stayType =
+                                        record.room?.pivot?.stay_type ??
+                                        record.stay_type;
+                                    const isWalkIn =
+                                        record.booking_type === "walk_in";
+                                    const payment =
+                                        record.payments?.find(
+                                            (p) => p.payment_status === "paid",
+                                        ) ?? record.payments?.[0];
+                                    const paymentStatus =
+                                        payment?.payment_status ?? "pending";
+                                    const addOnTotal =
+                                        record.booking_add_ons?.reduce(
+                                            (sum, addon) =>
+                                                sum + Number(addon.subtotal ?? 0),
+                                            0,
+                                        ) ?? 0;
+                                    const amount =
+                                        Number(record.subtotal) + addOnTotal;
+                                    const earlyFee = Number(
+                                        record.early_checkin_fee ?? 0,
+                                    );
+                                    const checkIn = getCheckInDisplay(record);
+                                    const checkOut = getCheckOutDisplay(record);
+
+                                    return (
+                                        <Fragment key={getRowKey(record)}>
+                                            <TableRow
+                                                {...row}
+                                                data-state={
+                                                    isRowActive(record)
+                                                        ? "selected"
+                                                        : undefined
+                                                }
+                                                className={cn(
+                                                    "cursor-pointer hover:bg-slate-50 border-b border-slate-100",
+                                                    row.className,
+                                                    isRowActive(record) &&
+                                                        "bg-emerald-50/70 hover:bg-emerald-50",
+                                                )}
+                                            >
+                                                <TableCell className="px-3 py-1.5">
+                                                    <div className="flex items-center gap-1.5">
+                                                        <div className="leading-tight">
+                                                            <p className="text-xs font-semibold leading-tight text-slate-900">
+                                                                {
+                                                                    record.booking_reference
+                                                                }
+                                                            </p>
+                                                            <p className="text-[10px] leading-tight text-slate-500">
+                                                                Booked on{" "}
+                                                                {formatDate(
+                                                                    record.created_at ||
+                                                                        record.check_in_date,
+                                                                )}
+                                                            </p>
+                                                        </div>
+                                                        <Button
+                                                            type="button"
+                                                            variant="ghost"
+                                                            size="icon-xs"
+                                                            className="text-slate-400 hover:text-slate-700"
+                                                            onClick={(e) => {
+                                                                e.preventDefault();
+                                                                e.stopPropagation();
+                                                                copyToClipboard(
+                                                                    record.booking_reference,
+                                                                );
+                                                            }}
+                                                            onMouseDown={(e) =>
+                                                                e.stopPropagation()
+                                                            }
+                                                        >
+                                                            <Copy className="size-3" />
+                                                        </Button>
+                                                    </div>
+                                                </TableCell>
+                                                <TableCell className="px-3 py-1.5">
+                                                    <div className="flex items-center gap-2">
+                                                        <GuestAvatar
+                                                            src={avatarUrl}
+                                                            initials={initials}
+                                                            size={30}
+                                                        />
+                                                        <div className="leading-tight">
+                                                            <p className="text-xs font-semibold leading-tight text-slate-900">
+                                                                {name}
+                                                            </p>
+                                                            {phone && (
+                                                                <p className="text-[10px] leading-tight text-slate-500">
+                                                                    {phone}
+                                                                </p>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                </TableCell>
+                                                <TableCell className="px-3 py-1.5">
+                                                    <div className="leading-tight">
+                                                        <p className="text-xs font-semibold leading-tight text-slate-900">
+                                                            {record.room
+                                                                ?.room_number ??
+                                                                "N/A"}
+                                                        </p>
+                                                        <p className="text-[10px] leading-tight text-slate-500">
+                                                            {record.room?.room_type
+                                                                ?.type_name ||
+                                                                "-"}
+                                                        </p>
+                                                    </div>
+                                                </TableCell>
+                                                <TableCell className="px-3 py-1.5">
+                                                    {statusBadge(record.status)}
+                                                </TableCell>
+                                                <TableCell className="px-3 py-1.5">
+                                                    <span
+                                                        className={cn(
+                                                            badgeBase,
+                                                            stayType === "short_stay"
+                                                                ? "border-violet-200 bg-violet-50 text-violet-700"
+                                                                : "border-cyan-200 bg-cyan-50 text-cyan-700",
+                                                        )}
+                                                    >
+                                                        {stayType === "short_stay"
+                                                            ? "Short Stay"
+                                                            : "Overnight"}
+                                                    </span>
+                                                    <p className="mt-1 text-[10px] text-slate-500">
+                                                        {isWalkIn
+                                                            ? "Walk-in"
+                                                            : "Online"}
+                                                    </p>
+                                                </TableCell>
+                                                <TableCell className="px-3 py-1.5">
+                                                    {record.status === "pending" && (
+                                                        <p className="mb-0.5 text-[9px] tracking-wide text-slate-400 uppercase">
+                                                            {checkIn.label}
+                                                        </p>
+                                                    )}
+                                                    <p className="text-xs text-slate-900">
+                                                        {checkIn.date}
+                                                    </p>
+                                                    <p className="text-[10px] text-slate-500">
+                                                        {checkIn.time}
+                                                    </p>
+                                                </TableCell>
+                                                <TableCell className="px-3 py-1.5">
+                                                    {checkOut.date !== "-" && (
+                                                        <p className="mb-0.5 text-[9px] tracking-wide text-slate-400 uppercase">
+                                                            {checkOut.label}
+                                                        </p>
+                                                    )}
+                                                    <p className="text-xs text-slate-900">
+                                                        {checkOut.date}
+                                                    </p>
+                                                    <p className="text-[10px] text-slate-500">
+                                                        {checkOut.time}
+                                                    </p>
+                                                </TableCell>
+                                                <TableCell className="px-3 py-1.5">
+                                                    <span
+                                                        className={cn(
+                                                            badgeBase,
+                                                            paymentStatus === "paid"
+                                                                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                                                : "border-amber-200 bg-amber-50 text-amber-700",
+                                                        )}
+                                                    >
+                                                        {paymentStatus}
+                                                    </span>
+                                                </TableCell>
+                                                <TableCell className="px-3 py-1.5">
+                                                    <p className="text-xs font-bold tabular-nums text-emerald-600">
+                                                        ₱
+                                                        {amount.toLocaleString(
+                                                            undefined,
+                                                            {
+                                                                minimumFractionDigits: 2,
+                                                                maximumFractionDigits: 2,
+                                                            },
+                                                        )}
+                                                    </p>
+                                                    {earlyFee > 0 && (
+                                                        <p className="mt-0.5 text-[10px] text-cyan-700">
+                                                            incl. ₱
+                                                            {earlyFee.toLocaleString(
+                                                                undefined,
+                                                                {
+                                                                    minimumFractionDigits: 2,
+                                                                    maximumFractionDigits: 2,
+                                                                },
+                                                            )}{" "}
+                                                            early fee
+                                                        </p>
+                                                    )}
+                                                </TableCell>
+                                                <TableCell className="px-3 py-1.5 text-center">
+                                                    <div
+                                                        onClick={(e) =>
+                                                            e.stopPropagation()
+                                                        }
+                                                    >
+                                                        <DropdownMenu
+                                                            open={
+                                                                dotsMenuKey ===
+                                                                getRowKey(record)
+                                                            }
+                                                            onOpenChange={(open) => {
+                                                                if (open) {
+                                                                    setRowMenuOpen(
+                                                                        false,
+                                                                    );
+                                                                    setRowMenuRecord(
+                                                                        null,
+                                                                    );
+                                                                    setDotsMenuKey(
+                                                                        getRowKey(
+                                                                            record,
+                                                                        ),
+                                                                    );
+                                                                    setActiveRowKey(
+                                                                        getRowKey(
+                                                                            record,
+                                                                        ),
+                                                                    );
+                                                                } else {
+                                                                    setDotsMenuKey(
+                                                                        (cur) =>
+                                                                            cur ===
+                                                                            getRowKey(
+                                                                                record,
+                                                                            )
+                                                                                ? null
+                                                                                : cur,
+                                                                    );
+                                                                    setActiveRowKey(
+                                                                        (cur) =>
+                                                                            cur ===
+                                                                            getRowKey(
+                                                                                record,
+                                                                            )
+                                                                                ? null
+                                                                                : cur,
+                                                                    );
+                                                                }
+                                                            }}
+                                                        >
+                                                            <DropdownMenuTrigger
+                                                                asChild
+                                                            >
+                                                                <Button
+                                                                    variant="ghost"
+                                                                    size="icon-sm"
+                                                                    onClick={(e) =>
+                                                                        e.stopPropagation()
+                                                                    }
+                                                                >
+                                                                    <MoreHorizontal className="size-4" />
+                                                                </Button>
+                                                            </DropdownMenuTrigger>
+                                                            <DropdownMenuContent
+                                                                align="end"
+                                                                className="w-56 ring-0"
+                                                            >
+                                                                {renderActionMenu(
+                                                                    record,
+                                                                    activeTab,
+                                                                    true,
+                                                                )}
+                                                            </DropdownMenuContent>
+                                                        </DropdownMenu>
+                                                    </div>
+                                                </TableCell>
+                                            </TableRow>
+                                            {expandable && (
+                                                <TableRow className="bg-slate-50/60 hover:bg-slate-50/60 border-b border-slate-100">
+                                                    <TableCell
+                                                        colSpan={10}
+                                                        className="p-0"
+                                                    >
+                                                        <div className="space-y-1 px-4 py-2">
+                                                            {grouped!.map((r) => (
+                                                                <div
+                                                                    key={
+                                                                        r.booked_room_id
+                                                                    }
+                                                                    className="flex justify-between text-xs"
+                                                                >
+                                                                    <span className="text-slate-500">
+                                                                        Room{" "}
+                                                                        {
+                                                                            r.room
+                                                                                ?.room_number
+                                                                        }{" "}
+                                                                        (
+                                                                        {
+                                                                            r.room
+                                                                                ?.room_type
+                                                                                ?.type_name
+                                                                        }
+                                                                        )
+                                                                    </span>
+                                                                    <span className="font-medium tabular-nums text-slate-900">
+                                                                        ₱
+                                                                        {Number(
+                                                                            r.subtotal,
+                                                                        ).toLocaleString(
+                                                                            undefined,
+                                                                            {
+                                                                                minimumFractionDigits: 2,
+                                                                            },
+                                                                        )}
+                                                                    </span>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    </TableCell>
+                                                </TableRow>
+                                            )}
+                                        </Fragment>
+                                    );
+                                })}
+                            </TableBody>
+                        </Table>
+                    </div>
+                )}
+            </div>
+        );
+    };
 
     const renderPagination = () => {
         const totalPages = Math.ceil(totalRows / pageSize) || 1;
 
         return (
-            <div
-                style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    marginTop: 14,
-                    flexWrap: "wrap",
-                    gap: 12,
-                    padding: "8px 0",
-                }}
-            >
-                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <Button
-                        size="small"
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                    <button
+                        type="button"
+                        className={pageBtnCls}
                         disabled={currentPage === 1 || bookingQuery.isLoading}
                         onClick={() =>
                             setCurrentPage((prev: number) => prev - 1)
                         }
-                        style={{ borderRadius: "6px", fontSize: "10px" }}
                     >
+                        <ChevronLeft className="size-3.5" />
                         Prev
-                    </Button>
-
-                    <Text style={{ fontSize: "10px" }}>
+                    </button>
+                    <span className="text-xs text-slate-500">
                         Page {currentPage} of {totalPages}
-                    </Text>
-
-                    <Button
-                        size="small"
+                    </span>
+                    <button
+                        type="button"
+                        className={pageBtnCls}
                         disabled={
-                            currentPage >= totalPages || bookingQuery.isLoading
+                            currentPage >= totalPages ||
+                            bookingQuery.isLoading
                         }
                         onClick={() =>
                             setCurrentPage((prev: number) => prev + 1)
                         }
-                        style={{ borderRadius: "6px", fontSize: "10px" }}
                     >
                         Next
-                    </Button>
+                        <ChevronRight className="size-3.5" />
+                    </button>
                 </div>
 
-                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                    <Text style={{ fontSize: "10px" }}>Total: {totalRows}</Text>
-
-                    <div
-                        style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 4,
-                        }}
-                    >
-                        <Text style={{ fontSize: "10px" }}>Rows:</Text>
-                        <select
-                            value={pageSize}
-                            onChange={(e) => {
-                                setPageSize(Number(e.target.value));
+                <div className="flex items-center gap-3">
+                    <span className="text-xs text-slate-500">
+                        Total: {totalRows}
+                    </span>
+                    <div className="flex items-center gap-2">
+                        <span className="text-xs text-slate-500">Rows:</span>
+                        <Select
+                            value={String(pageSize)}
+                            onValueChange={(value) => {
+                                setPageSize(Number(value));
                                 setCurrentPage(1);
                             }}
-                            style={{
-                                padding: "4px 10px",
-                                borderRadius: "6px",
-                                border: "1px solid #e5e7eb",
-                                fontSize: "10px",
-                                backgroundColor: "white",
-                                cursor: "pointer",
-                                outline: "none",
-                            }}
                         >
-                            <option value={10}>10</option>
-                            <option value={20}>20</option>
-                            <option value={50}>50</option>
-                            <option value={100}>100</option>
-                        </select>
-                        <Text style={{ fontSize: "10px" }}>/ page</Text>
+                            <SelectTrigger className="h-8 w-[72px] text-xs">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {[10, 20, 50, 100].map((n) => (
+                                    <SelectItem key={n} value={String(n)}>
+                                        {n}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                        <span className="text-xs text-slate-500">
+                            / page
+                        </span>
                     </div>
                 </div>
             </div>
         );
     };
 
-    const renderStats = () => (
-        <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
-            <Col xs={24} sm={12} lg={6}>
-                <Card
-                    style={{
-                        borderRadius: "10px",
-                        border: "1px solid #e8edf2",
-                        boxShadow: "0 1px 2px rgba(0,0,0,0.04)",
-                    }}
-                >
-                    <div
-                        style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 10,
-                        }}
-                    >
-                        <div
-                            style={{
-                                width: 36,
-                                height: 36,
-                                borderRadius: "8px",
-                                backgroundColor: MINT_GREEN_BG,
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "center",
-                                flexShrink: 0,
-                            }}
-                        >
-                            <HomeOutlined
-                                style={{ fontSize: 16, color: MINT_GREEN }}
-                            />
-                        </div>
-                        <div>
-                            <Text
-                                type="secondary"
-                                style={{
-                                    fontSize: "10px",
-                                    letterSpacing: "0.3px",
-                                    textTransform: "uppercase",
-                                }}
-                            >
-                                Total Active
-                            </Text>
-                            <div
-                                style={{
-                                    fontSize: "18px",
-                                    fontWeight: 700,
-                                    color: "#0f172a",
-                                    lineHeight: 1.2,
-                                }}
-                            >
-                                {stats.totalActive}
-                            </div>
-                            <Text
-                                type="secondary"
-                                style={{ fontSize: "8.5px" }}
-                            >
-                                Currently active reservations
-                            </Text>
-                        </div>
-                    </div>
-                </Card>
-            </Col>
-            <Col xs={24} sm={12} lg={6}>
-                <Card
-                    style={{
-                        borderRadius: "10px",
-                        border: "1px solid #e8edf2",
-                        boxShadow: "0 1px 2px rgba(0,0,0,0.04)",
-                    }}
-                >
-                    <div
-                        style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 10,
-                        }}
-                    >
-                        <div
-                            style={{
-                                width: 36,
-                                height: 36,
-                                borderRadius: "8px",
-                                backgroundColor: MINT_GREEN_BG,
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "center",
-                                flexShrink: 0,
-                            }}
-                        >
-                            <TeamOutlined
-                                style={{ fontSize: 16, color: MINT_GREEN }}
-                            />
-                        </div>
-                        <div>
-                            <Text
-                                type="secondary"
-                                style={{
-                                    fontSize: "10px",
-                                    letterSpacing: "0.3px",
-                                    textTransform: "uppercase",
-                                }}
-                            >
-                                Checked In
-                            </Text>
-                            <div
-                                style={{
-                                    fontSize: "18px",
-                                    fontWeight: 700,
-                                    color: "#0f172a",
-                                    lineHeight: 1.2,
-                                }}
-                            >
-                                {stats.checkedIn}
-                            </div>
-                            <Text
-                                type="secondary"
-                                style={{ fontSize: "8.5px" }}
-                            >
-                                Guests currently staying
-                            </Text>
-                        </div>
-                    </div>
-                </Card>
-            </Col>
-            <Col xs={24} sm={12} lg={6}>
-                <Card
-                    style={{
-                        borderRadius: "10px",
-                        border: "1px solid #e8edf2",
-                        boxShadow: "0 1px 2px rgba(0,0,0,0.04)",
-                    }}
-                >
-                    <div
-                        style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 10,
-                        }}
-                    >
-                        <div
-                            style={{
-                                width: 36,
-                                height: 36,
-                                borderRadius: "8px",
-                                backgroundColor: MINT_GREEN_BG,
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "center",
-                                flexShrink: 0,
-                            }}
-                        >
-                            <CalendarIcon
-                                style={{ fontSize: 16, color: MINT_GREEN }}
-                            />
-                        </div>
-                        <div>
-                            <Text
-                                type="secondary"
-                                style={{
-                                    fontSize: "10px",
-                                    letterSpacing: "0.3px",
-                                    textTransform: "uppercase",
-                                }}
-                            >
-                                Upcoming
-                            </Text>
-                            <div
-                                style={{
-                                    fontSize: "18px",
-                                    fontWeight: 700,
-                                    color: "#0f172a",
-                                    lineHeight: 1.2,
-                                }}
-                            >
-                                {stats.upcoming}
-                            </div>
-                            <Text
-                                type="secondary"
-                                style={{ fontSize: "8.5px" }}
-                            >
-                                Arriving today or later
-                            </Text>
-                        </div>
-                    </div>
-                </Card>
-            </Col>
-            <Col xs={24} sm={12} lg={6}>
-                <Card
-                    style={{
-                        borderRadius: "10px",
-                        border: "1px solid #e8edf2",
-                        boxShadow: "0 1px 2px rgba(0,0,0,0.04)",
-                    }}
-                >
-                    <div
-                        style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 10,
-                        }}
-                    >
-                        <div
-                            style={{
-                                width: 36,
-                                height: 36,
-                                borderRadius: "8px",
-                                backgroundColor: MINT_GREEN_BG,
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "center",
-                                flexShrink: 0,
-                            }}
-                        >
-                            <DollarOutlined
-                                style={{ fontSize: 16, color: MINT_GREEN }}
-                            />
-                        </div>
-                        <div>
-                            <Text
-                                type="secondary"
-                                style={{
-                                    fontSize: "10px",
-                                    letterSpacing: "0.3px",
-                                    textTransform: "uppercase",
-                                }}
-                            >
-                                Total Revenue
-                            </Text>
-                            <div
-                                style={{
-                                    fontSize: "16px",
-                                    fontWeight: 700,
-                                    color: "#0f172a",
-                                    lineHeight: 1.2,
-                                }}
-                            >
-                                ₱{stats.totalRevenue.toLocaleString()}
-                            </div>
-                            <Text
-                                type="secondary"
-                                style={{ fontSize: "8.5px" }}
-                            >
-                                From active bookings
-                            </Text>
-                        </div>
-                    </div>
-                </Card>
-            </Col>
-        </Row>
-    );
-
-    const renderFilterContent = () => {
-        const filterOptions = getFilterOptions();
-
-        if (filterOptions.type === "both") {
+    const renderStats = () => {
+        if (bookingQuery.isLoading) {
             return (
-                <div style={{ minWidth: 200 }}>
-                    <div
-                        style={{
-                            padding: "8px 0 4px 0",
-                            fontWeight: 600,
-                            fontSize: "11px",
-                            color: "#64748b",
-                        }}
-                    >
-                        Booking Status
-                    </div>
-                    {filterOptions.statusOptions.map((option) => (
-                        <div
-                            key={option.value}
-                            className={`filter-option ${filterStatus === option.value ? "active" : ""}`}
-                            onClick={() => {
-                                setFilterStatus(option.value);
-                                setFilterPopoverOpen(false);
-                            }}
-                        >
-                            {option.label}
-                        </div>
-                    ))}
-
-                    <div
-                        style={{
-                            padding: "8px 0 4px 0",
-                            marginTop: 8,
-                            fontWeight: 600,
-                            fontSize: "11px",
-                            color: "#64748b",
-                            borderTop: "1px solid #e8edf2",
-                        }}
-                    >
-                        Payment Status
-                    </div>
-                    {filterOptions.paymentOptions.map((option) => (
-                        <div
-                            key={option.value}
-                            className={`filter-option ${filterPaymentStatus === option.value ? "active" : ""}`}
-                            onClick={() => {
-                                setFilterPaymentStatus(option.value);
-                                setFilterPopoverOpen(false);
-                            }}
-                        >
-                            {option.label}
-                        </div>
+                <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    {Array.from({ length: 4 }).map((_, i) => (
+                        <Skeleton
+                            key={i}
+                            className="h-[90px] rounded-xl bg-slate-200"
+                        />
                     ))}
                 </div>
             );
         }
 
         return (
-            <div style={{ minWidth: 150 }}>
+            <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <StatCard
+                    icon={<Home className="size-5" />}
+                    tone="emerald"
+                    label="Total Active"
+                    value={String(stats.totalActive)}
+                    sub="Currently active reservations"
+                />
+                <StatCard
+                    icon={<Users className="size-5" />}
+                    tone="blue"
+                    label="Checked In"
+                    value={String(stats.checkedIn)}
+                    sub="Guests currently staying"
+                />
+                <StatCard
+                    icon={<CalendarDays className="size-5" />}
+                    tone="blue"
+                    label="Upcoming"
+                    value={String(stats.upcoming)}
+                    sub="Arriving today or later"
+                />
+                <StatCard
+                    icon={<DollarSign className="size-5" />}
+                    tone="emerald"
+                    label="Total Revenue"
+                    value={`₱${stats.totalRevenue.toLocaleString()}`}
+                    sub="From active bookings"
+                />
+            </div>
+        );
+    };
+
+    const renderFilterContent = () => {
+        const filterOptions = getFilterOptions();
+
+        const Option = ({
+            active,
+            label,
+            onClick,
+        }: {
+            active: boolean;
+            label: string;
+            onClick: () => void;
+        }) => (
+            <button
+                type="button"
+                onClick={onClick}
+                className={cn(
+                    "flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-slate-50",
+                    active && "bg-emerald-50 font-medium text-emerald-700",
+                )}
+            >
+                {label}
+                {active && <Check className="size-3.5" />}
+            </button>
+        );
+
+        if (filterOptions.type === "both") {
+            return (
+                <div>
+                    <p className="px-2.5 pt-1 pb-1 text-xs font-semibold text-slate-500">
+                        Booking Status
+                    </p>
+                    {filterOptions.statusOptions.map((option) => (
+                        <Option
+                            key={option.value}
+                            active={filterStatus === option.value}
+                            label={option.label}
+                            onClick={() => {
+                                setFilterStatus(option.value);
+                                setFilterPopoverOpen(false);
+                            }}
+                        />
+                    ))}
+
+                    <Separator className="my-1.5" />
+
+                    <p className="px-2.5 pt-1 pb-1 text-xs font-semibold text-slate-500">
+                        Payment Status
+                    </p>
+                    {filterOptions.paymentOptions.map((option) => (
+                        <Option
+                            key={option.value}
+                            active={filterPaymentStatus === option.value}
+                            label={option.label}
+                            onClick={() => {
+                                setFilterPaymentStatus(option.value);
+                                setFilterPopoverOpen(false);
+                            }}
+                        />
+                    ))}
+                </div>
+            );
+        }
+
+        return (
+            <div>
                 {filterOptions.options.map((option) => (
-                    <div
+                    <Option
                         key={option.value}
-                        className={`filter-option ${filterStatus === option.value ? "active" : ""}`}
+                        active={filterStatus === option.value}
+                        label={option.label}
                         onClick={() => {
                             setFilterStatus(option.value);
                             setFilterPopoverOpen(false);
                         }}
-                    >
-                        {option.label}
-                    </div>
+                    />
                 ))}
             </div>
         );
@@ -3297,6 +3118,9 @@ export default function Bookings() {
         return filterStatus !== "all" ? "1" : null;
     };
 
+    const hasFilter =
+        filterStatus !== "all" || filterPaymentStatus !== "all";
+
     const getCheckoutGuestName = (): string => {
         if (!checkoutRecord) return "-";
         return getGuestName(checkoutRecord);
@@ -3307,607 +3131,68 @@ export default function Bookings() {
     };
 
     return (
-        <div
-            key={location.key}
-            className={`page-transition ${navigationType === "POP" ? "slide-ltr" : "slide-rtl"}`}
-            style={{
-                padding: "0 0 24px 0",
-                background: "#f8fafc",
-            }}
-        >
-            <style>
-                {`
-                        @keyframes slideInRTL {
-                            from { transform: translateX(24px); opacity: 0; }
-                            to   { transform: translateX(0);    opacity: 1; }
-                        }
-                        @keyframes slideInLTR {
-                            from { transform: translateX(-24px); opacity: 0; }
-                            to   { transform: translateX(0);     opacity: 1; }
-                        }
-                        .page-transition {
-                            animation-duration: 0.28s;
-                            animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-                            animation-fill-mode: backwards;
-                        }
-                        .page-transition.slide-rtl { animation-name: slideInRTL; }
-                        .page-transition.slide-ltr { animation-name: slideInLTR; }
-
-                        .clickable-row { cursor: pointer; transition: background 0.15s; }
-                        .clickable-row:hover td { background: #f1f5f9 !important; }
-                        
-                        .selected-booking-row td { background: ${MINT_GREEN_BG} !important; }
-                        .selected-booking-row:hover td { background: ${MINT_GREEN_LIGHT} !important; }
-                        .selected-booking-row td:first-child { border-left: 3px solid ${MINT_GREEN} !important; }
-                        .warning-overdue-row td:first-child { border-left: 3px solid #faad14 !important; }
-                        .critical-overdue-row td:first-child { border-left: 3px solid #ff4d4f !important; }
-
-                        /* Active row highlight while the action menu is open */
-                        .premium-table .ant-table-tbody > tr.row-active-highlight > td {
-                            background: ${MINT_GREEN_BG} !important;
-                            box-shadow:
-                                inset 0 2px 0 ${MINT_GREEN},
-                                inset 0 -2px 0 ${MINT_GREEN} !important;
-                            transition: background 0.15s ease, box-shadow 0.15s ease;
-                        }
-                        .premium-table .ant-table-tbody > tr.row-active-highlight > td:first-child {
-                            box-shadow:
-                                inset 2px 0 0 ${MINT_GREEN},
-                                inset 0 2px 0 ${MINT_GREEN},
-                                inset 0 -2px 0 ${MINT_GREEN} !important;
-                            border-top-left-radius: 6px;
-                            border-bottom-left-radius: 6px;
-                        }
-                        .premium-table .ant-table-tbody > tr.row-active-highlight > td:last-child {
-                            box-shadow:
-                                inset -2px 0 0 ${MINT_GREEN},
-                                inset 0 2px 0 ${MINT_GREEN},
-                                inset 0 -2px 0 ${MINT_GREEN} !important;
-                            border-top-right-radius: 6px;
-                            border-bottom-right-radius: 6px;
-                        }
-                        
-                        .premium-table .ant-table {
-                            background: white;
-                            border-radius: 12px;
-                            overflow: hidden;
-                            box-shadow: 0 1px 2px rgba(0,0,0,0.04);
-                        }
-                        .premium-table .ant-table-thead > tr > th {
-                            font-size: 10px !important;
-                            font-weight: 600 !important;
-                            padding: 10px 10px !important;
-                            background-color: #fafbfc !important;
-                            border-bottom: 1px solid #e8edf2 !important;
-                            color: #64748b !important;
-                            text-transform: uppercase;
-                            letter-spacing: 0.5px;
-                        }
-                        .premium-table .ant-table-tbody > tr > td {
-                            font-size: 11px !important;
-                            padding: 10px 10px !important;
-                            border-bottom: 1px solid #f1f5f9 !important;
-                            color: #0f172a !important;
-                            vertical-align: middle;
-                        }
-                        .premium-table .ant-table-tbody > tr:last-child > td {
-                            border-bottom: none !important;
-                        }
-                        
-                        .ant-card {
-                            border-radius: 10px !important;
-                        }
-                        .ant-card-body {
-                            padding: 14px !important;
-                        }
-                        .ant-card-head-title {
-                            font-size: 11px !important;
-                            font-weight: 600 !important;
-                            color: #1e293b !important;
-                        }
-                        
-                        .ant-descriptions-item-label {
-                            font-size: 10px !important;
-                            font-weight: 500 !important;
-                            color: #64748b !important;
-                        }
-                        .ant-descriptions-item-content {
-                            font-size: 11px !important;
-                            color: #1e293b !important;
-                        }
-                        .ant-timeline-item-content {
-                            font-size: 10px !important;
-                        }
-                        .ant-tag {
-                            font-size: 10px !important;
-                            border-radius: 4px !important;
-                            padding: 2px 10px !important;
-                        }
-                        .ant-badge-status-text {
-                            font-size: 11px !important;
-                        }
-                        .ant-btn {
-                            font-size: 11px !important;
-                            border-radius: 6px !important;
-                        }
-                        .ant-btn-primary {
-                            background: ${MINT_GREEN} !important;
-                            border-color: ${MINT_GREEN} !important;
-                        }
-                        .ant-btn-primary:hover {
-                            background: ${MINT_GREEN_HOVER} !important;
-                            border-color: ${MINT_GREEN_HOVER} !important;
-                        }
-                        .ant-modal-content {
-                            border-radius: 12px !important;
-                        }
-                        .ant-modal-header {
-                            border-radius: 12px 12px 0 0 !important;
-                        }
-                        
-                        .ant-select-selector {
-                            border-radius: 8px !important;
-                            border-color: #e2e8f0 !important;
-                            font-size: 11px !important;
-                            height: 38px !important;
-                        }
-                        .ant-select-selection-item {
-                            font-size: 11px !important;
-                            line-height: 36px !important;
-                        }
-                        
-                        /* shadcn-style tabs - sliding indicator */
-                        .tabs-container {
-                            position: relative;
-                            display: flex;
-                            gap: 4px;
-                            padding: 4px;
-                            background: #f1f5f9;
-                            border-radius: 10px;
-                            width: fit-content;
-                        }
-                        .tab-indicator {
-                            position: absolute;
-                            top: 4px;
-                            bottom: 4px;
-                            background: ${MINT_GREEN};
-                            border-radius: 8px;
-                            transition: left 0.3s cubic-bezier(0.4, 0, 0.2, 1), width 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-                            box-shadow: 0 1px 3px rgba(16, 185, 129, 0.3);
-                            z-index: 0;
-                        }
-                        .shadcn-tabs-trigger {
-                            position: relative;
-                            z-index: 1;
-                            padding: 8px 18px;
-                            font-size: 13px;
-                            font-weight: 500;
-                            color: #64748b;
-                            background: transparent;
-                            border: none;
-                            border-radius: 8px;
-                            cursor: pointer;
-                            display: flex;
-                            align-items: center;
-                            gap: 8px;
-                            transition: color 0.2s ease;
-                            font-family: inherit;
-                        }
-                        .shadcn-tabs-trigger:hover {
-                            color: #0f172a;
-                        }
-                        .shadcn-tabs-trigger.active {
-                            color: #ffffff !important;
-                            font-weight: 600;
-                        }
-                        .shadcn-tabs-trigger.active .anticon {
-                            color: #ffffff !important;
-                        }
-                        .shadcn-tabs-content {
-                            display: block;
-                        }
-
-                        /* Filter popover */
-                        .filter-popover .ant-popover-inner {
-                            border-radius: 10px;
-                            padding: 8px;
-                            min-width: 160px;
-                        }
-                        .filter-option {
-                            padding: 6px 12px;
-                            border-radius: 6px;
-                            cursor: pointer;
-                            font-size: 12px;
-                            transition: all 0.15s ease;
-                        }
-                        .filter-option:hover {
-                            background: #f1f5f9;
-                        }
-                        .filter-option.active {
-                            background: ${MINT_GREEN_BG};
-                            color: ${MINT_GREEN};
-                            font-weight: 500;
-                        }
-                        .filter-option.active:hover {
-                            background: ${MINT_GREEN_LIGHT};
-                        }
-
-                        .filter-btn {
-                            border-radius: 8px !important;
-                            border: 1px solid #e2e8f0 !important;
-                            height: 38px !important;
-                            display: flex !important;
-                            align-items: center !important;
-                            gap: 4px !important;
-                            color: #64748b !important;
-                            background: white !important;
-                        }
-                        .filter-btn:hover {
-                            border-color: ${MINT_GREEN} !important;
-                            color: ${MINT_GREEN} !important;
-                        }
-                        .filter-btn.active {
-                            border-color: ${MINT_GREEN} !important;
-                            color: white !important;
-                            background: ${MINT_GREEN} !important;
-                        }
-                        .filter-btn.active:hover {
-                            background: ${MINT_GREEN_HOVER} !important;
-                            border-color: ${MINT_GREEN_HOVER} !important;
-                        }
-                        .filter-badge {
-                            font-size: 8px;
-                            background: white;
-                            color: ${MINT_GREEN};
-                            border-radius: 50%;
-                            width: 16px;
-                            height: 16px;
-                            display: flex;
-                            align-items: center;
-                            justify-content: center;
-                            font-weight: 600;
-                        }
-                        .filter-btn.active .filter-badge {
-                            background: white;
-                            color: ${MINT_GREEN};
-                        }
-
-                                               /* ===== Busy state for modals ===== */
-                        .app-busy .ant-modal:not(.ant-modal-confirm) .ant-btn-primary {
-                            pointer-events: none;
-                            opacity: 0.75;
-                        }
-                        .app-busy .ant-modal:not(.ant-modal-confirm) .ant-btn-primary:not(.ant-btn-loading)::before {
-                            content: "";
-                            display: inline-block;
-                            width: 14px;
-                            height: 14px;
-                            margin-right: 8px;
-                            vertical-align: -2px;
-                            flex-shrink: 0;
-                            /* fading tail, cut into 8 bars arranged in a ring */
-                            background: conic-gradient(from 0deg, transparent 0%, currentColor 100%);
-                            -webkit-mask-image:
-                                radial-gradient(circle, transparent 0 3px, #000 3px 7px, transparent 7px),
-                                repeating-conic-gradient(#000 0 14deg, transparent 14deg 45deg);
-                            -webkit-mask-composite: source-in;
-                            mask-image:
-                                radial-gradient(circle, transparent 0 3px, #000 3px 7px, transparent 7px),
-                                repeating-conic-gradient(#000 0 14deg, transparent 14deg 45deg);
-                            mask-composite: intersect;
-                            animation: btnSpin 0.8s steps(8) infinite;
-                        }
-                         @keyframes btnSpin {
-                            to { transform: rotate(360deg); }
-                        }
-                    /* hide antd's own spinner so only the bar spinner shows */
-                        .app-busy .ant-modal:not(.ant-modal-confirm) .ant-btn-loading-icon {
-                            display: none !important;
-                        }
-                        .app-busy .ant-modal:not(.ant-modal-confirm) .ant-btn-loading::before {
-                            display: none !important;
-                        }
-
-                        /* lock closing: X button, outside click, Cancel */
-                        .app-busy .ant-modal:not(.ant-modal-confirm) .ant-modal-close,
-                        .app-busy .ant-modal:not(.ant-modal-confirm) .ant-btn:not(.ant-btn-primary) {
-                            pointer-events: none;
-                            opacity: 0.5;
-                        }
-                        .app-busy .ant-modal-wrap:has(.ant-modal:not(.ant-modal-confirm)) {
-                            pointer-events: none;
-                        }
-                        .app-busy .ant-modal:not(.ant-modal-confirm) {
-                            pointer-events: auto;
-                        }
-
-                        @keyframes barBounce {
-                            0%, 100% { background-size: 3px 100%, 3px 40%, 3px 40%; }
-                            33%      { background-size: 3px 40%, 3px 100%, 3px 40%; }
-                            66%      { background-size: 3px 40%, 3px 40%, 3px 100%; }
-                        }
-
-                        .avatar-skeleton {
-                            border-radius: 50%;
-                            background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
-                            background-size: 200% 100%;
-                            animation: avatarShimmer 1.2s ease-in-out infinite;
-                        }
-                        @keyframes avatarShimmer {
-                            0% { background-position: 200% 0; }
-                            100% { background-position: -200% 0; }
-                        }
-
-                        /* Row-click action dropdown */
-                        .row-click-dropdown .ant-dropdown-menu {
-                            border-radius: 10px !important;
-                            padding: 4px !important;
-                            box-shadow: 0 6px 16px rgba(15, 23, 42, 0.12) !important;
-                            border: 1px solid #e8edf2 !important;
-                        }
-
-                        @media (max-width: 768px) {
-                            .ant-table { font-size: 10px; }
-                            .ant-table-thead > tr > th { font-size: 9px !important; }
-                            .ant-table-tbody > tr > td { font-size: 10px !important; }
-                            .shadcn-tabs-trigger {
-                                padding: 6px 12px;
-                                font-size: 11px;
-                            }
-                            .tabs-container {
-                                flex-wrap: wrap;
-                                width: 100%;
-                            }
-                            .search-filter-wrapper {
-                                flex-wrap: wrap;
-                                width: 100%;
-                            }
-                        }
-                    `}
-            </style>
-
-            <div
-                style={{
-                    padding: "16px 0 14px 0",
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    flexWrap: "wrap",
-                    gap: 12,
+        <div key={location.key} className="pb-6">
+            {/* Tabs just above the table */}
+            <Tabs
+                value={activeTab}
+                onValueChange={(value) => {
+                    setActiveTab(value);
+                    setCurrentPage(1);
                 }}
+                className="mt-4"
             >
-                <div>
-                    <Title
-                        level={4}
-                        style={{
-                            margin: 0,
-                            fontSize: "24px",
-                            fontWeight: 700,
-                            color: "#0f172a",
-                        }}
-                    >
-                        Booking List
-                    </Title>
-                    <Text
-                        type="secondary"
-                        style={{ fontSize: "12px", color: "#64748b" }}
-                    >
-                        Manage and track all reservations
-                    </Text>
-                </div>
-            </div>
-
-            <div
-                style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    flexWrap: "wrap",
-                    gap: 12,
-                }}
-            >
-                <div className="tabs-container" ref={tabContainerRef}>
-                    <div
-                        className="tab-indicator"
-                        style={{
-                            left: indicatorStyle.left,
-                            width: indicatorStyle.width,
-                        }}
-                    />
-                    <button
-                        ref={activeTab === "active" ? activeTabRef : null}
-                        className={`shadcn-tabs-trigger ${activeTab === "active" ? "active" : ""}`}
-                        onClick={() => {
-                            setActiveTab("active");
-                            setCurrentPage(1);
-                        }}
-                    >
-                        <CheckCircleOutlined style={{ fontSize: "14px" }} />
+                <TabsList className="mb-4">
+                    <TabsTrigger value="active">
+                        <CheckCircle2 className="size-4" />
                         Overview
-                    </button>
-                    <button
-                        ref={activeTab === "history" ? activeTabRef : null}
-                        className={`shadcn-tabs-trigger ${activeTab === "history" ? "active" : ""}`}
-                        onClick={() => {
-                            setActiveTab("history");
-                            setCurrentPage(1);
-                        }}
-                    >
-                        <HistoryOutlined style={{ fontSize: "14px" }} />
+                    </TabsTrigger>
+                    <TabsTrigger value="history">
+                        <History className="size-4" />
                         History
-                    </button>
-                    <button
-                        ref={activeTab === "trash" ? activeTabRef : null}
-                        className={`shadcn-tabs-trigger ${activeTab === "trash" ? "active" : ""}`}
-                        onClick={() => {
-                            setActiveTab("trash");
-                            setCurrentPage(1);
-                        }}
-                    >
-                        <DeleteOutlined style={{ fontSize: "14px" }} />
+                    </TabsTrigger>
+                    <TabsTrigger value="trash">
+                        <Trash2 className="size-4" />
                         Trash
-                    </button>
-                </div>
+                    </TabsTrigger>
+                </TabsList>
 
-                <div
-                    className="search-filter-wrapper"
-                    style={{ display: "flex", alignItems: "center", gap: 10 }}
-                >
-                    <div
-                        style={{
-                            display: "flex",
-                            border: "1px solid #e2e8f0",
-                            borderRadius: 8,
-                            overflow: "hidden",
-                            height: 38,
-                        }}
-                    >
-                        <button
-                            onClick={() => setGroupMode("room")}
-                            style={{
-                                border: "none",
-                                padding: "0 12px",
-                                fontSize: 11,
-                                cursor: "pointer",
-                                background:
-                                    groupMode === "room" ? MINT_GREEN : "white",
-                                color:
-                                    groupMode === "room" ? "white" : "#64748b",
-                            }}
-                        >
-                            By Room
-                        </button>
-                        <button
-                            onClick={() => setGroupMode("booking")}
-                            style={{
-                                border: "none",
-                                padding: "0 12px",
-                                fontSize: 11,
-                                cursor: "pointer",
-                                background:
-                                    groupMode === "booking"
-                                        ? MINT_GREEN
-                                        : "white",
-                                color:
-                                    groupMode === "booking"
-                                        ? "white"
-                                        : "#64748b",
-                            }}
-                        >
-                            By Booking
-                        </button>
-                    </div>
-                    <Input
-                        placeholder="Search by name, ID, or type..."
-                        allowClear
-                        value={searchInput}
-                        onChange={(e) => {
-                            const value = e.target.value;
-                            setSearchInput(value);
-                            debouncedSearch(value);
-                        }}
-                        prefix={
-                            <SearchOutlined
-                                style={{ color: "#94a3b8", fontSize: 14 }}
-                            />
-                        }
-                        style={{
-                            width: 280,
-                            borderRadius: "8px",
-                            border: "1px solid #e2e8f0",
-                            fontSize: "11px",
-                            height: 38,
-                        }}
-                    />
-                    <Popover
-                        content={renderFilterContent()}
-                        trigger="click"
-                        open={filterPopoverOpen}
-                        onOpenChange={setFilterPopoverOpen}
-                        placement="bottomRight"
-                        overlayClassName="filter-popover"
-                    >
-                        <Button
-                            className={`filter-btn ${filterStatus !== "all" || filterPaymentStatus !== "all" ? "active" : ""}`}
-                            onClick={() =>
-                                setFilterPopoverOpen(!filterPopoverOpen)
-                            }
-                            style={{
-                                borderRadius: "8px",
-                                border: "1px solid #e2e8f0",
-                                height: 38,
-                                display: "flex",
-                                alignItems: "center",
-                                gap: 4,
-                                color:
-                                    filterStatus !== "all" ||
-                                    filterPaymentStatus !== "all"
-                                        ? "white"
-                                        : "#64748b",
-                                borderColor:
-                                    filterStatus !== "all" ||
-                                    filterPaymentStatus !== "all"
-                                        ? MINT_GREEN
-                                        : "#e2e8f0",
-                                background:
-                                    filterStatus !== "all" ||
-                                    filterPaymentStatus !== "all"
-                                        ? MINT_GREEN
-                                        : "white",
-                            }}
-                        >
-                            <FilterOutlined style={{ fontSize: 14 }} />
-                            {(filterStatus !== "all" ||
-                                filterPaymentStatus !== "all") && (
-                                <span className="filter-badge">
-                                    {getFilterBadge()}
-                                </span>
+                <div>
+                    {activeTab === "active" && (
+                        <>
+                            {renderStats()}
+                            {renderTableSection()}
+                            {renderPagination()}
+                        </>
+                    )}
+                    {activeTab === "history" && (
+                        <>
+                            {renderTableSection()}
+                            {renderPagination()}
+                        </>
+                    )}
+                    {activeTab === "trash" && (
+                        <>
+                            {bookings.length > 0 && (
+                                <Alert className="mb-3 border-amber-200 bg-amber-50 text-amber-800">
+                                    <AlertTriangle className="size-4" />
+                                    <AlertTitle>Warning</AlertTitle>
+                                    <AlertDescription>
+                                        Items in trash will be permanently
+                                        deleted. Use &quot;Delete Forever&quot;
+                                        with caution.
+                                    </AlertDescription>
+                                </Alert>
                             )}
-                        </Button>
-                    </Popover>
+                            {renderTableSection()}
+                            {renderPagination()}
+                        </>
+                    )}
                 </div>
-            </div>
-
-            <div className="shadcn-tabs-content" style={{ marginTop: 16 }}>
-                {activeTab === "active" && (
-                    <>
-                        {renderStats()}
-                        {renderTable()}
-                        {renderPagination()}
-                    </>
-                )}
-                {activeTab === "history" && (
-                    <>
-                        {renderTable()}
-                        {renderPagination()}
-                    </>
-                )}
-                {activeTab === "trash" && (
-                    <>
-                        {bookings.length > 0 && (
-                            <Alert
-                                message="Warning"
-                                description="Items in trash will be permanently deleted. Use 'Delete Forever' with caution."
-                                type="warning"
-                                showIcon
-                                closable
-                                style={{
-                                    marginBottom: 12,
-                                    fontSize: "10px",
-                                    borderRadius: "8px",
-                                }}
-                            />
-                        )}
-                        {renderTable()}
-                        {renderPagination()}
-                    </>
-                )}
-            </div>
+            </Tabs>
 
             {rowMenuRecord &&
                 createPortal(
-                    <Dropdown
-                        key={`${rowMenuPos.x}-${rowMenuPos.y}`}
+                    <DropdownMenu
                         open={rowMenuOpen}
                         onOpenChange={(open) => {
                             setRowMenuOpen(open);
@@ -3916,101 +3201,86 @@ export default function Bookings() {
                                 setActiveRowKey(null);
                             }
                         }}
-                        trigger={[]}
-                        menu={getActionMenu(rowMenuRecord, activeTab, true)}
-                        placement={rowMenuPlacement}
-                        getPopupContainer={() => document.body}
-                        overlayClassName="row-click-dropdown"
-                        overlayStyle={{ marginTop: 0, marginBottom: 0 }}
                     >
-                        <div
-                            ref={anchorRef}
-                            style={{
-                                position: "fixed",
-                                left: rowMenuPos.x,
-                                top: rowMenuPos.y,
-                                width: 1,
-                                height: 1,
-                                pointerEvents: "none",
-                                zIndex: 1,
-                            }}
-                        />
-                    </Dropdown>,
+                        <DropdownMenuTrigger asChild>
+                            <div
+                                ref={anchorRef}
+                                style={{
+                                    position: "fixed",
+                                    left: rowMenuPos.x,
+                                    top: rowMenuPos.y,
+                                    width: 1,
+                                    height: 1,
+                                    pointerEvents: "none",
+                                }}
+                            />
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent
+                            align="start"
+                            side={
+                                rowMenuPlacement === "topLeft"
+                                    ? "top"
+                                    : "bottom"
+                            }
+                            className="w-56 ring-0"
+                        >
+                            {renderActionMenu(
+                                rowMenuRecord,
+                                activeTab,
+                                true,
+                            )}
+                        </DropdownMenuContent>
+                    </DropdownMenu>,
                     document.body,
                 )}
 
-            <Modal
-                title="Check Out Guest"
+            <Dialog
                 open={checkoutModalVisible}
-                onCancel={() => {
-                    if (busy) return;
-                    setCheckoutModalVisible(false);
-                    setCheckoutBookingId(undefined);
+                onOpenChange={(open) => {
+                    if (!open && !busy) {
+                        setCheckoutModalVisible(false);
+                        setCheckoutBookingId(undefined);
+                    }
                 }}
-                closable={!busy}
-                maskClosable={!busy}
-                keyboard={!busy}
-                centered
-                width={450}
-                footer={[
-                    <Button
-                        key="cancel"
-                        disabled={busy}
-                        onClick={() => {
-                            setCheckoutModalVisible(false);
-                            setCheckoutBookingId(undefined);
-                        }}
-                    >
-                        Cancel
-                    </Button>,
-                    <Button
-                        key="checkout"
-                        type="primary"
-                        style={{
-                            background: MINT_GREEN,
-                            borderColor: MINT_GREEN,
-                        }}
-                        disabled={!roomKeyReturned}
-                        onClick={confirmCheckout}
-                    >
-                        {isCheckoutOverdue(checkoutRecord) &&
-                        getLateCheckoutFee(checkoutRecord) > 0
-                            ? "Continue to Payment"
-                            : "Confirm Check Out"}
-                    </Button>,
-                ]}
             >
-                <div style={{ padding: "8px 0" }}>
-                    <div style={{ marginBottom: 14 }}>
-                        <Text type="secondary" style={{ fontSize: 12 }}>
-                            Guest
-                        </Text>
-                        <div style={{ fontWeight: 600, fontSize: 14 }}>
-                            {getCheckoutGuestName()}
-                        </div>
-                    </div>
+                <DialogContent className="rounded-xl ring-0 outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 sm:max-w-[460px]">
+                    <DialogHeader>
+                        <DialogTitle>Check Out Guest</DialogTitle>
+                        <DialogDescription>
+                            Confirm the details below to check out this guest.
+                        </DialogDescription>
+                    </DialogHeader>
 
-                    <div style={{ marginBottom: 18 }}>
-                        <Text type="secondary" style={{ fontSize: 12 }}>
-                            Room
-                        </Text>
-                        <div style={{ fontWeight: 600, fontSize: 14 }}>
-                            {getCheckoutRoomNumber()}
+                    <div className="space-y-4">
+                        <div className="grid grid-cols-2 gap-3">
+                            <div>
+                                <p className="text-xs text-slate-500">
+                                    Guest
+                                </p>
+                                <p className="text-sm font-semibold text-slate-900">
+                                    {getCheckoutGuestName()}
+                                </p>
+                            </div>
+                            <div>
+                                <p className="text-xs text-slate-500">
+                                    Room
+                                </p>
+                                <p className="text-sm font-semibold text-slate-900">
+                                    {getCheckoutRoomNumber()}
+                                </p>
+                            </div>
                         </div>
-                    </div>
 
-                    {getLateCheckoutFee(checkoutRecord) > 0 && (
-                        <Alert
-                            type="warning"
-                            showIcon
-                            style={{ marginBottom: 18, borderRadius: 8 }}
-                            message="Overdue Checkout"
-                            description={
-                                <div>
-                                    <div style={{ marginBottom: 8 }}>
+                        {getLateCheckoutFee(checkoutRecord) > 0 && (
+                            <Alert className="border-amber-200 bg-amber-50 text-amber-800">
+                                <AlertTriangle className="size-4" />
+                                <AlertTitle>Overdue Checkout</AlertTitle>
+                                <AlertDescription>
+                                    <p>
                                         Guest is{" "}
                                         <strong>
-                                            {getLateHours(checkoutRecord)} hr(s)
+                                            {getLateHours(checkoutRecord)}{" "}
+                                            hr(s)
                                         </strong>{" "}
                                         late × ₱
                                         {Number(
@@ -4027,55 +3297,84 @@ export default function Bookings() {
                                             })}
                                         </strong>{" "}
                                         will be added to the total.
-                                    </div>
-                                    <div style={{ fontSize: 11 }}>
-                                        You'll be asked to collect payment next.
-                                    </div>
+                                    </p>
+                                    <p className="mt-1 text-xs">
+                                        You&apos;ll be asked to collect payment
+                                        next.
+                                    </p>
+                                </AlertDescription>
+                            </Alert>
+                        )}
+
+                        <div>
+                            <Label className="mb-2 text-sm font-semibold">
+                                Room Key Returned?
+                            </Label>
+                            <RadioGroup
+                                value={roomKeyReturned ? "yes" : "no"}
+                                onValueChange={(value) =>
+                                    setRoomKeyReturned(value === "yes")
+                                }
+                                className="flex gap-5"
+                            >
+                                <div className="flex items-center gap-2">
+                                    <RadioGroupItem value="yes" id="key-yes" />
+                                    <Label
+                                        htmlFor="key-yes"
+                                        className="font-normal"
+                                    >
+                                        Yes
+                                    </Label>
                                 </div>
-                            }
-                        />
-                    )}
+                                <div className="flex items-center gap-2">
+                                    <RadioGroupItem value="no" id="key-no" />
+                                    <Label
+                                        htmlFor="key-no"
+                                        className="font-normal"
+                                    >
+                                        No
+                                    </Label>
+                                </div>
+                            </RadioGroup>
+                        </div>
 
-                    <div style={{ marginBottom: 18 }}>
-                        <Text
-                            strong
-                            style={{ display: "block", marginBottom: 8 }}
+                        <div>
+                            <p className="text-xs text-slate-500">
+                                Check-out time
+                            </p>
+                            <p className="text-sm font-semibold text-slate-900">
+                                {new Date().toLocaleTimeString("en-PH", {
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                })}
+                            </p>
+                        </div>
+                    </div>
+
+                    <DialogFooter>
+                        <Button
+                            variant="outline"
+                            disabled={busy}
+                            onClick={() => {
+                                setCheckoutModalVisible(false);
+                                setCheckoutBookingId(undefined);
+                            }}
                         >
-                            Room Key Returned?
-                        </Text>
-                        <div style={{ display: "flex", gap: 20 }}>
-                            <label>
-                                <input
-                                    type="radio"
-                                    checked={roomKeyReturned === true}
-                                    onChange={() => setRoomKeyReturned(true)}
-                                />{" "}
-                                Yes
-                            </label>
-                            <label>
-                                <input
-                                    type="radio"
-                                    checked={roomKeyReturned === false}
-                                    onChange={() => setRoomKeyReturned(false)}
-                                />{" "}
-                                No
-                            </label>
-                        </div>
-                    </div>
-
-                    <div>
-                        <Text type="secondary" style={{ fontSize: 12 }}>
-                            Check-out time
-                        </Text>
-                        <div style={{ fontWeight: 600, fontSize: 14 }}>
-                            {new Date().toLocaleTimeString("en-PH", {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                            })}
-                        </div>
-                    </div>
-                </div>
-            </Modal>
+                            Cancel
+                        </Button>
+                        <Button
+                            className="bg-emerald-600 hover:bg-emerald-700"
+                            disabled={!roomKeyReturned}
+                            onClick={confirmCheckout}
+                        >
+                            {isCheckoutOverdue(checkoutRecord) &&
+                            getLateCheckoutFee(checkoutRecord) > 0
+                                ? "Continue to Payment"
+                                : "Confirm Check Out"}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
 
             <AddOnsModal
                 open={addOnsModalVisible}
@@ -4133,6 +3432,57 @@ export default function Bookings() {
                 }}
                 onConfirm={confirmCheckIn}
             />
+
+            <AlertDialog
+                open={!!prompt}
+                onOpenChange={(open) => {
+                    if (!open && !promptBusy) setPrompt(null);
+                }}
+            >
+                <AlertDialogContent className="rounded-xl ring-0 outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 sm:max-w-md">
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{prompt?.title}</AlertDialogTitle>
+                        {prompt?.content && (
+                            <AlertDialogDescription asChild>
+                                <div className="text-sm text-muted-foreground">
+                                    {prompt.content}
+                                </div>
+                            </AlertDialogDescription>
+                        )}
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        {prompt?.kind === "confirm" && (
+                            <AlertDialogCancel disabled={promptBusy}>
+                                {prompt?.cancelText ?? "Cancel"}
+                            </AlertDialogCancel>
+                        )}
+                        <AlertDialogAction
+                            disabled={promptBusy}
+                            className={
+                                prompt?.danger
+                                    ? "bg-red-600 text-white hover:bg-red-700"
+                                    : "bg-emerald-600 text-white hover:bg-emerald-700"
+                            }
+                            onClick={async (e) => {
+                                e.preventDefault();
+                                if (promptBusy) return;
+                                setPromptBusy(true);
+                                try {
+                                    await prompt?.onOk?.();
+                                } finally {
+                                    setPromptBusy(false);
+                                    setPrompt(null);
+                                }
+                            }}
+                        >
+                            {promptBusy && (
+                                <Loader2 className="size-4 animate-spin" />
+                            )}
+                            {prompt?.okText ?? "Proceed"}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
         </div>
     );
 }

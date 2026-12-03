@@ -70,9 +70,14 @@ export default function RoomStatusChart({
         <div className="bg-white rounded-2xl p-5 text-gray-800 shadow-sm border border-gray-200 flex flex-col h-full">
             {/* HEADER */}
             <div className="flex justify-between items-center mb-3 gap-2">
-                <h2 className="text-lg font-semibold">
-                    Room Status Distribution
-                </h2>
+                <div>
+                    <h2 className="text-lg font-semibold">
+                        Room Status Distribution
+                    </h2>
+                    <p className="text-xs text-gray-400 mt-0.5">
+                        Breakdown of rooms by their current status.
+                    </p>
+                </div>
 
                 <div className="flex items-center gap-2">
                     {onDateChange && (
@@ -97,14 +102,17 @@ export default function RoomStatusChart({
 
             {/* CONTENT */}
             {data.length === 0 || totalRooms === 0 ? (
-                <div className="flex-1 flex items-center justify-center text-center text-sm text-gray-400 py-10 px-4">
-                    {emptyMessage ??
-                        "No room status data recorded for this date."}
-                </div>
+                emptyMessage ? (
+                    <div className="flex-1 flex items-center justify-center text-center text-sm text-gray-400 py-10 px-4">
+                        {emptyMessage}
+                    </div>
+                ) : (
+                    <div className="flex-1" />
+                )
             ) : (
-                <div className="flex items-center justify-between gap-4 flex-1">
-                    {/* CHART LEFT */}
-                    <div className="w-1/2 h-[220px] flex items-center justify-center">
+                <div className="flex flex-col sm:flex-row items-center justify-center gap-6 flex-1">
+                    {/* CHART */}
+                    <div className="w-full max-w-[220px] h-[220px] flex items-center justify-center shrink-0">
                         <ResponsiveContainer width="100%" height="100%">
                             <PieChart>
                                 <Pie
@@ -153,13 +161,13 @@ export default function RoomStatusChart({
                         </ResponsiveContainer>
                     </div>
 
-                    <div className="w-1/2 flex flex-col justify-between">
+                    <div className="w-full max-w-[260px] flex flex-col justify-center">
                         {/* LEGEND LIST */}
                         <div className="grid gap-2">
                             {data.map((item) => (
                                 <div
                                     key={item.name}
-                                    className="flex items-center justify-between"
+                                    className="flex items-center justify-between gap-4"
                                 >
                                     <div className="flex items-center gap-2">
                                         <div

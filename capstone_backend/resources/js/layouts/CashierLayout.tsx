@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { Outlet, useNavigate, useLocation } from "react-router-dom";
+import { toast } from "sonner";
 import {
     LayoutDashboard,
     ShoppingCart,
@@ -68,6 +69,7 @@ export default function StaffLayout() {
     const [isCloseShiftModalOpen, setIsCloseShiftModalOpen] = useState(false);
     const [currentShift, setCurrentShift] = useState<any>(null);
     const [closingShift, setClosingShift] = useState(false);
+    const [loggingOut, setLoggingOut] = useState(false);
     const [shiftNumber, setShiftNumber] = useState<string | null>(null);
     const [hasShift, setHasShift] = useState<boolean | null>(null);
 
@@ -228,7 +230,11 @@ export default function StaffLayout() {
     };
 
     const handleLogout = async () => {
+        if (loggingOut) return;
+
         try {
+            setLoggingOut(true);
+
             const res = await api.get("/shift/current");
 
             if (res.data?.id) {
@@ -240,36 +246,52 @@ export default function StaffLayout() {
             await api.post("/auth/logout");
         } catch (err) {
             console.log(err);
+        } finally {
+            setLoggingOut(false);
         }
 
         finishLogout();
     };
 
-    const handleCloseShiftAndLogout = async () => {
-        if (!currentShift) return;
+    const handleCloseShiftAndLogout = async (closedCash: number) => {
+        if (!currentShift || closingShift) return;
 
         try {
             setClosingShift(true);
 
             await api.post(`/shift/close/${currentShift.id}`, {
-                closed_cash: Number(
-                    currentShift.drawer_cash ?? currentShift.expected_cash ?? 0,
-                ),
+                closed_cash: closedCash,
             });
 
-            setIsCloseShiftModalOpen(false);
-            setCurrentShift(null);
-
-            await api.post("/auth/logout");
-
-            finishLogout();
+            // Keep the modal open (spinner + "Closing...") until logout finishes.
+            try {
+                await api.post("/auth/logout");
+            } catch (logoutError) {
+                console.log(logoutError);
+            }
         } catch (err: any) {
             console.log(err);
 
-            alert(err.response?.data?.message || "Failed to close shift.");
-        } finally {
-            setClosingShift(false);
+            const message = String(err.response?.data?.message || "");
+            const alreadyClosed =
+                err.response?.status === 400 &&
+                message.toLowerCase().includes("already closed");
+
+            // If the shift was already closed, continue with logout.
+            if (!alreadyClosed) {
+                setClosingShift(false);
+                alert(message || "Failed to close shift.");
+                return;
+            }
         }
+
+        // Success path — outside the try/catch so a toast issue can never be
+        // mistaken for a failed shift close.
+        toast.success("Shift closed successfully. Logging out...");
+
+        setTimeout(() => {
+            finishLogout();
+        }, 700);
     };
 
     // =========================================
@@ -648,13 +670,27 @@ export default function StaffLayout() {
                                                 setDropdownOpen(false);
                                                 handleLogout();
                                             }}
-                                            className="w-full flex items-center gap-3 px-4 py-3 hover:bg-[color:var(--danger-hover)] transition-colors text-left"
+                                            disabled={loggingOut}
+                                            className="w-full flex items-center gap-3 px-4 py-3 hover:bg-[color:var(--danger-hover)] transition-colors text-left disabled:cursor-not-allowed disabled:opacity-70"
                                         >
-                                            <LogOut className="h-4 w-4 text-[color:var(--danger-ink)]" />
-
-                                            <span className="text-sm text-[color:var(--danger-ink-2)]">
-                                                Logout
-                                            </span>
+                                            {loggingOut ? (
+                                                <>
+                                                    <span
+                                                        aria-hidden="true"
+                                                        className="h-4 w-4 animate-spin rounded-full border-2 border-[color:var(--danger-ink)]/30 border-t-[color:var(--danger-ink)]"
+                                                    />
+                                                    <span className="text-sm text-[color:var(--danger-ink-2)]">
+                                                        Logging out...
+                                                    </span>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <LogOut className="h-4 w-4 text-[color:var(--danger-ink)]" />
+                                                    <span className="text-sm text-[color:var(--danger-ink-2)]">
+                                                        Logout
+                                                    </span>
+                                                </>
+                                            )}
                                         </button>
                                     </div>
                                 )}
@@ -852,6 +888,7 @@ export default function StaffLayout() {
                     shift={currentShift}
                     onClose={() => setIsCloseShiftModalOpen(false)}
                     onLogout={handleCloseShiftAndLogout}
+                    loading={closingShift}
                 />
             </>
         </ShiftContext.Provider>

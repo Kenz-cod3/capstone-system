@@ -40,7 +40,7 @@ interface RoomIncident {
     note: string | null;
     damage_cost: string | number | null;
     settled_at: string | null;
-    settled_via?: "cash" | "qrph" | null;
+    settled_via?: "cash" | "qrph" | "booking" | null;
     payment?: {
         id: number;
         receipt_number: string | null;
@@ -146,7 +146,15 @@ const statusStyle: Record<string, string> = {
 };
 
 const methodLabel = (m?: string | null) =>
-    m === "qrph" ? "QR Ph" : m === "cash" ? "Cash" : null;
+    m === "qrph"
+        ? "QR Ph"
+        : m === "cash"
+          ? "Cash"
+          : m === "gcash"
+            ? "GCash"
+            : m === "bank"
+              ? "Bank"
+              : null;
 
 const STATUS_OPTIONS = [
     { value: "all", label: "All Status" },
@@ -267,8 +275,13 @@ function PaymentCard({
     onSettle: (id: number) => void;
 }) {
     const p = r.payment;
-    const method = methodLabel(p?.payment_method ?? r.settled_via);
-    const amount = p?.amount ?? r.damage_cost;
+    const isBooking = r.settled_via === "booking";
+    const baseMethod = methodLabel(p?.payment_method ?? r.settled_via);
+    const method = isBooking
+        ? `With booking${baseMethod ? ` · ${baseMethod}` : ""}`
+        : baseMethod;
+    // Ang amount ng booking payment ay kasama ang room, kaya damage cost ang ipakita
+    const amount = isBooking ? r.damage_cost : (p?.amount ?? r.damage_cost);
     const isQr = (p?.payment_method ?? r.settled_via) === "qrph";
     const isCash = (p?.payment_method ?? r.settled_via) === "cash";
 
@@ -318,8 +331,8 @@ function PaymentCard({
                     {!isCash && (
                         <div className="sm:col-span-2">
                             <Field label="Reference" mono>
-                                {p?.gcash_reference ??
-                                    p?.bank_reference ??
+                                {p?.gcash_reference ||
+                                    p?.bank_reference ||
                                     "—"}
                             </Field>
                         </div>
